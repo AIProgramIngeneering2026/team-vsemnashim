@@ -1,0 +1,138 @@
+using System.Text.Json;
+using FairfaxStat.Core.Jobs;
+using Microsoft.Data.Sqlite;
+
+namespace FairfaxStat.Storage.Tests;
+
+public sealed class SqliteJobStoreTests : IDisposable
+{
+    private readonly string path = Path.Combine(Path.GetTempPath(), $"fairfax-{Guid.NewGuid():N}.sqlite");
+    private readonly TestClock clock = new();
+    private readonly SqliteDatabase database;
+    private readonly SqliteJobStore store;
+
+    public SqliteJobStoreTests()
+    {
+        database = new(path);
+        database.Migrate();
+        store = new(database, clock);
+    }
+
+    [Fact]
+    public void MigrationsInstallVersionedSchemaOnlyOnce()
+    {
+        database.Migrate();
+        Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM schema_migrations WHERE version=1"));
+        Assert.Equal(4L, Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table'"));
+    }
+
+    [Fact]
+    public async Task ConcurrentSubmissionsSurviveReopenAndAreScopedToOwner()
+    {
+        var key = Guid.NewGuid();
+        var attempts = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(() =>
+            new SqliteJobStore(new(path), clock).CreateOrReplay("alice", key, Candidate()).Value)));
+        Assert.Single(attempts, a => a.Created);
+        var id = Assert.Single(attempts.Select(a => a.Job.Id).Distinct());
+        var reopened = new SqliteJobStore(new(path), clock);
+        Assert.Equal(id, reopened.CreateOrReplay("alice", key, Candidate()).Value.Job.Id);
+        Assert.Equal("IDEMPOTENCY_CONFLICT", reopened.CreateOrReplay("alice", key, Candidate("2")).Error.Code);
+        Assert.NotEqual(id, reopened.CreateOrReplay("bob", key, Candidate()).Value.Job.Id);
+        Assert.Equal("JOB_NOT_FOUND", reopened.GetStatus("bob", id).Error.Code);
+        Assert.Equal("18446744073709551615", reopened.GetStatus("alice", id).Value.Parameters.GetProperty("match_id").GetString());
+    }
+
+    [Fact]
+    public void FailedKeyWriteRollsBackJobAndAllowsRetry()
+    {
+        Execute("CREATE TRIGGER fail_key BEFORE INSERT ON submissions BEGIN SELECT RAISE(ABORT,'test'); END");
+        var key = Guid.NewGuid();
+        Assert.False(store.CreateOrReplay("alice", key, Candidate()).IsSuccess);
+        Assert.Equal(0L, Scalar("SELECT COUNT(*) FROM jobs"));
+        Execute("DROP TRIGGER fail_key");
+        Assert.True(store.CreateOrReplay("alice", key, Candidate()).Value.Created);
+    }
+
+    [Fact]
+    public void FailedArtifactWriteRollsBackStateAndLateCompletionCannotReplaceReport()
+    {
+        var job = store.CreateOrReplay("alice", Guid.NewGuid(), Candidate()).Value.Job;
+        var token = store.Start(job.Id).Value.RunToken!.Value;
+        Execute("CREATE TRIGGER fail_report BEFORE INSERT ON job_artifacts BEGIN SELECT RAISE(ABORT,'test'); END");
+        Assert.False(store.Complete(job.Id, token, Artifacts(1)).IsSuccess);
+        Assert.Equal(JobState.Running, store.Get(job.Id).Value.State);
+        Assert.Equal(0L, Scalar("SELECT COUNT(*) FROM job_artifacts"));
+        Execute("DROP TRIGGER fail_report");
+        Assert.True(store.Complete(job.Id, token, Artifacts(2)).IsSuccess);
+        Assert.False(store.Complete(job.Id, token, Artifacts(3)).IsSuccess);
+        var reopened = new SqliteJobStore(new(path), clock);
+        Assert.Equal(2, reopened.GetReport("alice", job.Id).Value.GetProperty("value").GetInt32());
+        Assert.Equal(2, reopened.Get(job.Id).Value.Artifacts!.Snapshot.GetProperty("value").GetInt32());
+        Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM job_artifacts"));
+    }
+
+    [Fact]
+    public void RecoveryUsesPersistedLeaseRetryTimeAndRunToken()
+    {
+        var first = store.Add(Candidate()).Value;
+        var second = store.Add(Candidate()).Value;
+        var token = store.Start(first.Id).Value.RunToken!.Value;
+        var reopened = new SqliteJobStore(new(path), clock);
+        Assert.Empty(reopened.FindDue(JobState.Running).Value);
+        Assert.Equal("WORKER_BUSY", reopened.Start(second.Id).Error.Code);
+        clock.Advance(Job.LeaseDuration);
+        Assert.Equal(first.Id, Assert.Single(reopened.FindDue(JobState.Running).Value));
+        Assert.Equal(JobState.RetryWait, reopened.Recover(first.Id).Value.State);
+        Assert.Empty(reopened.FindDue(JobState.RetryWait).Value);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(first.Id, Assert.Single(reopened.FindDue(JobState.RetryWait).Value));
+        reopened.Requeue(first.Id);
+        var retry = reopened.Start(first.Id).Value;
+        Assert.Equal(2, retry.Attempts);
+        Assert.Equal("STALE_ATTEMPT", reopened.Complete(first.Id, token, Artifacts(1)).Error.Code);
+        Assert.True(reopened.Complete(first.Id, retry.RunToken!.Value, Artifacts(2)).IsSuccess);
+    }
+
+    [Fact]
+    public void ReplayIsCheckedBeforeCapacityAndRefusedKeyIsReusable()
+    {
+        var key = Guid.NewGuid();
+        var accepted = store.CreateOrReplay("alice", key, Candidate()).Value;
+        for (int i = 1; i < 100; i++)
+            Assert.True(store.Add(Candidate()).IsSuccess);
+        var nextKey = Guid.NewGuid();
+        Assert.Equal("QUEUE_FULL", store.CreateOrReplay("alice", nextKey, Candidate()).Error.Code);
+        Assert.False(store.CreateOrReplay("alice", key, Candidate()).Value.Created);
+        var running = store.Start(accepted.Job.Id).Value;
+        store.Complete(running.Id, running.RunToken!.Value, Artifacts(1));
+        Assert.True(store.CreateOrReplay("alice", nextKey, Candidate()).Value.Created);
+    }
+
+    private Job Candidate(string match = "18446744073709551615") => Job.Create("analyze_match",
+        JsonSerializer.SerializeToElement(new { match_id = match }), [new("fixture", 1)], clock.GetUtcNow());
+
+    private static JobArtifacts Artifacts(int value)
+    {
+        var json = JsonSerializer.SerializeToElement(new { value });
+        return new(json, json);
+    }
+
+    private object? Scalar(string sql)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = sql;
+        return command.ExecuteScalar();
+    }
+
+    private void Execute(string sql) => Scalar(sql);
+    public void Dispose() => File.Delete(path);
+
+    private sealed class TestClock : TimeProvider
+    {
+        private DateTimeOffset now = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => now;
+        public void Advance(TimeSpan by) => now += by;
+    }
+}
