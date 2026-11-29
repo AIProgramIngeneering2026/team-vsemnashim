@@ -4,6 +4,18 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FairfaxStat.Core", "src\Fai
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FairfaxStat.Core.Tests", "tests\FairfaxStat.Core.Tests\FairfaxStat.Core.Tests.csproj", "{A088760D-99B1-419B-8E32-0858DC5FFA21}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FairfaxStat.Storage", "src\FairfaxStat.Storage\FairfaxStat.Storage.csproj", "{9CFC342E-A3B3-4637-8235-E0008F6C9C34}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FairfaxStat.Api", "src\FairfaxStat.Api\FairfaxStat.Api.csproj", "{448FC0A9-268B-4E6B-B634-749D58FEE978}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FairfaxStat.Service", "src\FairfaxStat.Service\FairfaxStat.Service.csproj", "{3C5D1EDD-B046-4200-B047-BBA6B8C9506D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FairfaxStat.Storage.Tests", "tests\FairfaxStat.Storage.Tests\FairfaxStat.Storage.Tests.csproj", "{2ABB9E9C-BE7F-4395-983C-1109CB15F31F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FairfaxStat.Api.Tests", "tests\FairfaxStat.Api.Tests\FairfaxStat.Api.Tests.csproj", "{10125DDF-5850-448D-8005-52236C10159C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FairfaxStat.Service.Tests", "tests\FairfaxStat.Service.Tests\FairfaxStat.Service.Tests.csproj", "{7ED9E5B5-F9F2-42DC-AE73-8FF52DC15AD3}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -18,5 +30,29 @@ Global
 		{A088760D-99B1-419B-8E32-0858DC5FFA21}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A088760D-99B1-419B-8E32-0858DC5FFA21}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A088760D-99B1-419B-8E32-0858DC5FFA21}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9CFC342E-A3B3-4637-8235-E0008F6C9C34}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9CFC342E-A3B3-4637-8235-E0008F6C9C34}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9CFC342E-A3B3-4637-8235-E0008F6C9C34}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9CFC342E-A3B3-4637-8235-E0008F6C9C34}.Release|Any CPU.Build.0 = Release|Any CPU
+		{448FC0A9-268B-4E6B-B634-749D58FEE978}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{448FC0A9-268B-4E6B-B634-749D58FEE978}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{448FC0A9-268B-4E6B-B634-749D58FEE978}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{448FC0A9-268B-4E6B-B634-749D58FEE978}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3C5D1EDD-B046-4200-B047-BBA6B8C9506D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3C5D1EDD-B046-4200-B047-BBA6B8C9506D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3C5D1EDD-B046-4200-B047-BBA6B8C9506D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3C5D1EDD-B046-4200-B047-BBA6B8C9506D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2ABB9E9C-BE7F-4395-983C-1109CB15F31F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2ABB9E9C-BE7F-4395-983C-1109CB15F31F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2ABB9E9C-BE7F-4395-983C-1109CB15F31F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2ABB9E9C-BE7F-4395-983C-1109CB15F31F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{10125DDF-5850-448D-8005-52236C10159C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{10125DDF-5850-448D-8005-52236C10159C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{10125DDF-5850-448D-8005-52236C10159C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{10125DDF-5850-448D-8005-52236C10159C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7ED9E5B5-F9F2-42DC-AE73-8FF52DC15AD3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7ED9E5B5-F9F2-42DC-AE73-8FF52DC15AD3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7ED9E5B5-F9F2-42DC-AE73-8FF52DC15AD3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7ED9E5B5-F9F2-42DC-AE73-8FF52DC15AD3}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
