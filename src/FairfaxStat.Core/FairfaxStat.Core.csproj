@@ -4,7 +4,4 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="FairfaxStat.Storage" />
-  </ItemGroup>
 </Project>

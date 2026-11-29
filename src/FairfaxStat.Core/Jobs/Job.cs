@@ -10,23 +10,23 @@ public sealed record Job
     public static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(90);
 
-    internal Job() { }
-    public Guid Id { get; internal init; }
-    public string Operation { get; internal init; } = "";
-    public JsonElement Parameters { get; internal init; }
-    public ImmutableArray<ToolKey> Versions { get; internal init; }
-    public JobState State { get; internal init; }
-    public int Attempts { get; internal init; }
-    public DateTimeOffset CreatedAt { get; internal init; }
-    public DateTimeOffset UpdatedAt { get; internal init; }
-    public DateTimeOffset? FinishedAt { get; internal init; }
-    public DateTimeOffset? NextAttemptAt { get; internal init; }
-    public Guid? RunToken { get; internal init; }
-    public DateTimeOffset? DeadlineAt { get; internal init; }
-    public DateTimeOffset? LeaseUntil { get; internal init; }
-    public Error? Error { get; internal init; }
-    public Error? LastError { get; internal init; }
-    public JobArtifacts? Artifacts { get; internal init; }
+    private Job() { }
+    public Guid Id { get; private init; }
+    public string Operation { get; private init; } = "";
+    public JsonElement Parameters { get; private init; }
+    public ImmutableArray<ToolKey> Versions { get; private init; }
+    public JobState State { get; private init; }
+    public int Attempts { get; private init; }
+    public DateTimeOffset CreatedAt { get; private init; }
+    public DateTimeOffset UpdatedAt { get; private init; }
+    public DateTimeOffset? FinishedAt { get; private init; }
+    public DateTimeOffset? NextAttemptAt { get; private init; }
+    public Guid? RunToken { get; private init; }
+    public DateTimeOffset? DeadlineAt { get; private init; }
+    public DateTimeOffset? LeaseUntil { get; private init; }
+    public Error? Error { get; private init; }
+    public Error? LastError { get; private init; }
+    public JobArtifacts? Artifacts { get; private init; }
     public string? ResultUrl => State == JobState.Succeeded ? $"/api/v1/jobs/{Id:D}/result" : null;
 
     public static Job Create(string operation, JsonElement parameters, ImmutableArray<ToolKey> versions,

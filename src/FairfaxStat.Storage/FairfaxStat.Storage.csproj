@@ -6,7 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../FairfaxStat.Core/FairfaxStat.Core.csproj" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
-    <EmbeddedResource Include="Migrations/*.sql" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.11" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11" PrivateAssets="all" />
   </ItemGroup>
 </Project>
