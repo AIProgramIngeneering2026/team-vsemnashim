@@ -36,7 +36,7 @@ public sealed class DispatcherTests
     public async Task Newly_registered_tool_runs_through_the_same_dispatcher()
     {
         registry.Register(tool);
-        var result = (await dispatcher.RunAsync(Submit())).Value;
+        var result = (await dispatcher.RunAsync(Submit(), TestContext.Current.CancellationToken)).Value;
         Assert.Equal(JobState.Succeeded, result.State);
         Assert.Equal(6, result.Artifacts!.Report.GetProperty("total").GetInt32());
     }
@@ -46,7 +46,7 @@ public sealed class DispatcherTests
     {
         tool.Execute = _ => throw new InvalidOperationException("private exception text");
         registry.Register(tool);
-        var result = (await dispatcher.RunAsync(Submit())).Value;
+        var result = (await dispatcher.RunAsync(Submit(), TestContext.Current.CancellationToken)).Value;
         Assert.Equal(JobState.Failed, result.State);
         Assert.Equal("INTERNAL_TOOL_ERROR", result.Error!.Code);
         Assert.DoesNotContain("private", result.Error.Message);
@@ -59,14 +59,14 @@ public sealed class DispatcherTests
         registry.Register(tool);
         var id = Submit();
         tool.Execute = _ => Result<int>.Fail(new("SOURCE_UNAVAILABLE", "Источник занят.", true));
-        var wait = (await dispatcher.RunAsync(id)).Value;
+        var wait = (await dispatcher.RunAsync(id, TestContext.Current.CancellationToken)).Value;
         Assert.Equal(JobState.RetryWait, wait.State);
-        Assert.False((await dispatcher.RunAsync(id)).IsSuccess);
+        Assert.False((await dispatcher.RunAsync(id, TestContext.Current.CancellationToken)).IsSuccess);
         Assert.Equal(1, tool.Calls);
         clock.Now = wait.NextAttemptAt!.Value;
         Assert.True(store.Requeue(id).IsSuccess);
         tool.Execute = x => Result<int>.Ok(x);
-        var done = (await dispatcher.RunAsync(id)).Value;
+        var done = (await dispatcher.RunAsync(id, TestContext.Current.CancellationToken)).Value;
         Assert.Equal(2, done.Attempts);
         Assert.Equal(JobState.Succeeded, done.State);
     }
@@ -79,27 +79,27 @@ public sealed class DispatcherTests
         var id = Submit();
         for (int i = 1; i <= 2; i++)
         {
-            var waiting = (await dispatcher.RunAsync(id)).Value;
+            var waiting = (await dispatcher.RunAsync(id, TestContext.Current.CancellationToken)).Value;
             Assert.Equal(clock.Now.AddSeconds(i == 1 ? 5 : 30), waiting.NextAttemptAt);
             clock.Now = waiting.NextAttemptAt!.Value;
             store.Requeue(id);
         }
-        var failed = (await dispatcher.RunAsync(id)).Value;
+        var failed = (await dispatcher.RunAsync(id, TestContext.Current.CancellationToken)).Value;
         Assert.Equal(JobState.Failed, failed.State);
         Assert.Equal("SOURCE_UNAVAILABLE", failed.Error!.Code);
         Assert.Equal(3, tool.Calls);
-        Assert.False((await dispatcher.RunAsync(id)).IsSuccess);
+        Assert.False((await dispatcher.RunAsync(id, TestContext.Current.CancellationToken)).IsSuccess);
     }
 
     [Fact]
     public async Task Missing_version_and_invalid_output_fail_after_claim()
     {
-        var missing = (await dispatcher.RunAsync(Submit())).Value;
+        var missing = (await dispatcher.RunAsync(Submit(), TestContext.Current.CancellationToken)).Value;
         Assert.Equal("TOOL_VERSION_UNAVAILABLE", missing.Error!.Code);
         Assert.Equal(1, missing.Attempts);
         tool.AcceptOutput = false;
         registry.Register(tool);
-        var invalid = (await dispatcher.RunAsync(Submit())).Value;
+        var invalid = (await dispatcher.RunAsync(Submit(), TestContext.Current.CancellationToken)).Value;
         Assert.Equal("TOOL_OUTPUT_INVALID", invalid.Error!.Code);
         Assert.Null(invalid.Artifacts);
     }
@@ -109,7 +109,7 @@ public sealed class DispatcherTests
     {
         tool.Execute = value => { clock.Now = clock.Now.AddSeconds(10); return Result<int>.Ok(value); };
         registry.Register(tool);
-        var failed = (await dispatcher.RunAsync(Submit())).Value;
+        var failed = (await dispatcher.RunAsync(Submit(), TestContext.Current.CancellationToken)).Value;
         Assert.Equal("PROCESSING_TIMEOUT", failed.Error!.Code);
         Assert.Null(failed.Artifacts);
     }

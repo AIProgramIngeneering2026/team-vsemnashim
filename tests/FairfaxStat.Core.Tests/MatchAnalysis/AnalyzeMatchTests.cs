@@ -28,7 +28,7 @@ public sealed class AnalyzeMatchTests
         var job = dispatcher.Submit("analyze_match", JsonSerializer.SerializeToElement(new { match_id = " 0132598836 " })).Value;
         Assert.Equal(JobState.Queued, job.State);
         Assert.Equal(2, job.Versions.Length);
-        var done = (await dispatcher.RunAsync(job.Id)).Value;
+        var done = (await dispatcher.RunAsync(job.Id, TestContext.Current.CancellationToken)).Value;
         Assert.Equal(JobState.Succeeded, done.State);
         var report = store.Get(job.Id).Value.Artifacts!.Report;
         Assert.Equal(Id, report.GetProperty("match_id").GetString());
@@ -53,7 +53,7 @@ public sealed class AnalyzeMatchTests
         var catalog = new CountingCatalog();
         var dispatcher = Create(new InMemoryMetadataSource(new Dictionary<string, byte[]> { ["1"] = Fixture }), catalog);
         var job = dispatcher.Submit("analyze_match", JsonSerializer.SerializeToElement(new { match_id = "1" })).Value;
-        var failed = (await dispatcher.RunAsync(job.Id)).Value;
+        var failed = (await dispatcher.RunAsync(job.Id, TestContext.Current.CancellationToken)).Value;
         Assert.Equal(JobState.Failed, failed.State);
         Assert.Equal("SOURCE_DATA_INVALID", failed.Error!.Code);
         Assert.Equal(0, catalog.Calls);
