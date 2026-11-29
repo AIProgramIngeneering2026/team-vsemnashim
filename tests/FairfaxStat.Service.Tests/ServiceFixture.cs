@@ -1,0 +1,99 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace FairfaxStat.Service.Tests;
+
+internal sealed class FixtureSource : HttpMessageHandler
+{
+    private readonly byte[] fixture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "match.json"));
+    internal int Requests;
+    internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource? Gate { get; init; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Interlocked.Increment(ref Requests);
+        Started.TrySetResult();
+        if (Gate is not null)
+            await Gate.Task.WaitAsync(token);
+        var expected = "https://api.deadlock-api.com/v1/matches/132598836/metadata?disable_steam=true";
+        if (request.Method != HttpMethod.Get || request.RequestUri?.AbsoluteUri != expected)
+            return new(HttpStatusCode.NotFound);
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(fixture) };
+        response.Content.Headers.ContentType = new("application/json");
+        return response;
+    }
+}
+
+internal sealed record Reply(int Status, JsonNode Body, string? Location)
+{
+    internal string? Code => Body["error"]?["code"]?.GetValue<string>();
+    internal string Id => Body["job_id"]!.GetValue<string>();
+}
+
+internal sealed class ServiceFixture(WebApplication app, HttpClient client) : IAsyncDisposable
+{
+    internal const string Owner = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    internal const string Other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    internal const string Body = """{"operation":"analyze_match","params":{"match_id":"132598836"}}""";
+    private static readonly OpenApiContract Contract = new();
+
+    internal static async Task<ServiceFixture> Start(string path, FixtureSource source, TimeProvider? clock = null)
+    {
+        var app = FairfaxService.Build([], builder =>
+        {
+            builder.Configuration["Fairfax:DatabasePath"] = path;
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Logging.ClearProviders();
+            if (clock is not null)
+                builder.Services.AddSingleton(clock);
+            builder.Services.AddHttpClient("Deadlock").ConfigurePrimaryHttpMessageHandler(() => source);
+        });
+        await app.StartAsync();
+        return new(app, new HttpClient { BaseAddress = new Uri(app.Urls.Single()) });
+    }
+
+    internal Task<Reply> Create(Guid key, string body = Body, string owner = Owner) =>
+        Send("POST", "/api/v1/jobs", owner, body, key.ToString("D"));
+
+    internal async Task<Reply> Send(string method, string url, string? owner = Owner, string? body = null,
+        string? key = null, string media = "application/json")
+    {
+        using var request = new HttpRequestMessage(new HttpMethod(method), url);
+        if (owner is not null)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner);
+        if (key is not null)
+            request.Headers.Add("Idempotency-Key", key);
+        if (body is not null)
+            request.Content = new StringContent(body, Encoding.UTF8, media);
+        using var response = await client.SendAsync(request);
+        var json = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        Contract.ValidateResponse(response, json);
+        return new((int)response.StatusCode, json, response.Headers.Location?.OriginalString);
+    }
+
+    internal async Task<Reply> WaitTerminal(string url)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            var reply = await Send("GET", url);
+            if (reply.Body["state"]?.GetValue<string>() is "succeeded" or "failed")
+                return reply;
+            await Task.Delay(100, deadline.Token);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        client.Dispose();
+        await app.StopAsync();
+        await app.DisposeAsync();
+    }
+}
