@@ -4,15 +4,44 @@
 
 Команда: `vsemnashim`. Репозиторий: `team-vsemnashim`.
 
-## Проверка доменного ядра
+## Запуск API
 
-Из корня репозитория с .NET SDK 10 выполните команду ниже.
+Для сервиса нужен .NET SDK 10. Из корня репозитория запустите API на локальном адресе.
 
 ```sh
-dotnet run --project tests/FairfaxStat.Core.Tests
+dotnet run --project src/FairfaxStat.Service -- --urls http://127.0.0.1:5080
 ```
 
-Это полный набор xUnit. Для IDE и обычного терминала также доступен `dotnet test`. Первый запуск восстанавливает NuGet-пакеты. Тесты используют память и локальные данные матча. Фикстура `tests/FairfaxStat.Core.Tests/Fixtures/match-132598836.json` содержит выбранные записи двух игроков из сохранённого матча на 12 участников. Она сохраняет исходные ID, времена и значения. Для проверки обработки полностью отсутствующих данных и повреждённых блоков есть отдельные сценарии. Время повторов и восстановления задаётся тестовыми часами.
+При старте сервис применяет пронумерованные SQL-миграции к файлу `data/fairfax.sqlite` в каталоге приложения. Переменная `Fairfax__DatabasePath` задаёт постоянный путь к файлу. При повторном запуске укажите тот же путь. Для сетевого развёртывания настройте HTTPS в Kestrel или на обратном прокси. Необязательный ключ внешнего источника задаётся через `Fairfax__DeadlockApiKey`.
+
+Пример создания анализа в PowerShell 7. Сохраните секрет и ключ отправки при повторе запроса.
+
+```powershell
+$api = 'http://127.0.0.1:5080/api/v1'
+$secret = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+$headers = @{ Authorization = "Bearer $secret"; 'Idempotency-Key' = [guid]::NewGuid().ToString() }
+$body = '{"operation":"analyze_match","params":{"match_id":"132598836"}}'
+$job = Invoke-RestMethod -Method Post -Uri "$api/jobs" -Headers $headers -ContentType 'application/json' -Body $body
+do {
+    Start-Sleep -Seconds 2
+    $job = Invoke-RestMethod -Uri "$api/jobs/$($job.job_id)" -Headers $headers
+} until ($job.state -in 'succeeded', 'failed')
+if ($job.state -eq 'succeeded') {
+    Invoke-RestMethod -Uri "$api/jobs/$($job.job_id)/result" -Headers $headers
+} else {
+    $job.error
+}
+```
+
+Новый запрос возвращает `202`. Повтор с тем же секретом, ключом и нормализованным вводом возвращает `200`, прежний ID и текущее состояние. Смена матча под тем же ключом даёт `409 IDEMPOTENCY_CONFLICT`. Worker получает metadata из Deadlock API, публикует исходный снимок и отчёт в транзакции завершения Job. После остановки во время обработки worker подбирает задание по истечении сохранённого lease. [HTTP-контракт](docs/api/openapi.yaml) · [Миграции](src/FairfaxStat.Storage/Migrations)
+
+## Проверка одной командой
+
+```sh
+dotnet test --solution FairfaxStat.sln
+```
+
+Первый запуск восстанавливает NuGet-пакеты. Тесты ядра используют память. Интеграционные тесты поднимают Kestrel на loopback, создают временные файлы SQLite, перезапускают сервис и сверяют ответы с OpenAPI 3.1. Источник metadata в тестах возвращает локальную фикстуру — записи двух игроков из матча на 12 участников. Отдельно проверяются параллельные отправки, отказ записи артефактов, восстановление после прерванной попытки и единый формат ошибок.
 
 ## Проблема и пользователи
 
