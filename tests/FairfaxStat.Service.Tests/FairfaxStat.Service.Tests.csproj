@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.2" />
+    <Using Include="Xunit" />
+    <ProjectReference Include="../../src/FairfaxStat.Service/FairfaxStat.Service.csproj" />
+    <PackageReference Include="JsonSchema.Net" Version="7.4.0" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <None Include="../../docs/api/openapi.yaml" Link="openapi.yaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../FairfaxStat.Core.Tests/Fixtures/match-132598836.json" Link="match.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
