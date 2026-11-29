@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.2" />
     <Using Include="Xunit" />
+    <None Update="Fixtures/legacy-v1.sql" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/FairfaxStat.Storage/FairfaxStat.Storage.csproj" />
   </ItemGroup>
 </Project>

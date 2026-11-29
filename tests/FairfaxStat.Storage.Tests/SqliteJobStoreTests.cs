@@ -22,8 +22,66 @@ public sealed class SqliteJobStoreTests : IDisposable
     public void MigrationsInstallVersionedSchemaOnlyOnce()
     {
         database.Migrate();
-        Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM schema_migrations WHERE version=1"));
-        Assert.Equal(4L, Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table'"));
+        Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM __EFMigrationsHistory WHERE MigrationId LIKE '%_InitialJobs'"));
+        Assert.Equal(3L, Scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('jobs','submissions','job_artifacts')"));
+    }
+
+    [Fact]
+    public void MigrationPreservesLegacyReportsKeysAndQueueOrder()
+    {
+        File.Delete(path);
+        Execute(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "legacy-v1.sql")));
+        var finished = Guid.Parse("abcdef00-0000-4000-8000-000000000001");
+        var first = Guid.Parse("ffff0000-0000-4000-8000-000000000002");
+        var second = Guid.Parse("aaaa0000-0000-4000-8000-000000000003");
+        var key = Guid.Parse("bbbb0000-0000-4000-8000-000000000004");
+        long now = clock.GetUtcNow().UtcTicks;
+        Execute($$"""
+            INSERT INTO jobs (id, operation, parameters, versions, state, attempts, created_ticks, updated_ticks, finished_ticks)
+            VALUES ('{{finished}}', 'analyze_match', '{"match_id":"1"}', '[{"Name":"fixture","Version":1}]', 'Succeeded', 1, {{now}}, {{now}}, {{now}}),
+                   ('{{first}}', 'analyze_match', '{"match_id":"2"}', '[]', 'Queued', 0, {{now}}, {{now}}, NULL),
+                   ('{{second}}', 'analyze_match', '{"match_id":"3"}', '[]', 'Queued', 0, {{now}}, {{now}}, NULL);
+            INSERT INTO submissions VALUES ('alice', '{{key}}', '{{finished}}');
+            INSERT INTO job_artifacts VALUES ('{{finished}}', '{"value":42}', '{"value":123}');
+            """);
+
+        database.Migrate();
+        database.Migrate();
+
+        var replay = store.CreateOrReplay("alice", key, Candidate("1")).Value;
+        Assert.False(replay.Created);
+        Assert.Equal(finished, replay.Job.Id);
+        Assert.Equal(JobState.Succeeded, replay.Job.State);
+        Assert.Equal(clock.GetUtcNow(), replay.Job.FinishedAt);
+        Assert.Equal(new ToolKey("fixture", 1), Assert.Single(replay.Job.Versions));
+        Assert.Equal(42, store.Get(finished).Value.Artifacts!.Snapshot.GetProperty("value").GetInt32());
+        Assert.Equal(123, store.GetReport("alice", finished).Value.GetProperty("value").GetInt32());
+        Assert.Equal("JOB_NOT_FOUND", store.GetReport("bob", finished).Error.Code);
+        Assert.Equal(first, Assert.Single(store.FindDue(JobState.Queued).Value));
+        var token = store.Start(first).Value.RunToken!.Value;
+        Assert.True(store.Complete(first, token, Artifacts(2)).IsSuccess);
+        Assert.Equal(second, Assert.Single(store.FindDue(JobState.Queued).Value));
+    }
+
+    [Fact]
+    public void MissingDatabaseReturnsUnavailableAndDoesNotRecreateFile()
+    {
+        File.Delete(path);
+        Assert.Equal("STORAGE_UNAVAILABLE", store.Get(Guid.NewGuid()).Error.Code);
+        Assert.Equal("STORAGE_UNAVAILABLE", store.CreateOrReplay("alice", Guid.NewGuid(), Candidate()).Error.Code);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task ConcurrentClientsCannotBothTakeTheLastQueueSlot()
+    {
+        for (int i = 0; i < 99; i++)
+            Assert.True(store.Add(Candidate()).IsSuccess);
+        var attempts = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Task.Run(() =>
+            new SqliteJobStore(new(path), clock).CreateOrReplay("alice", Guid.NewGuid(), Candidate()))));
+        Assert.Single(attempts, result => result.IsSuccess);
+        Assert.All(attempts.Where(result => !result.IsSuccess), result => Assert.Equal("QUEUE_FULL", result.Error.Code));
+        Assert.Equal(100L, Scalar("SELECT COUNT(*) FROM jobs"));
     }
 
     [Fact]
