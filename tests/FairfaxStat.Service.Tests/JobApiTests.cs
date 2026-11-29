@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace FairfaxStat.Service.Tests;
 
@@ -173,24 +174,21 @@ public sealed class JobApiTests : IDisposable
     public async Task StorageErrorsAreSafeAndTheSameKeyCanBeRetried()
     {
         await using var service = await ServiceFixture.Start(path, new());
-        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
-        db.Open();
+        var connection = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWrite, Pooling = false };
+        using var db = new DbContext(new DbContextOptionsBuilder().UseSqlite(connection.ToString()).Options);
         var key = Guid.NewGuid();
-        using (var busy = db.BeginTransaction(deferred: false))
+        using (db.Database.BeginTransaction())
         {
             var unavailable = await service.Create(key);
             Assert.Equal((503, "STORAGE_UNAVAILABLE"), (unavailable.Status, unavailable.Code));
             Assert.NotNull(unavailable.Body["error"]!["retry_at"]);
         }
-        using var command = db.CreateCommand();
-        command.CommandText = "CREATE TRIGGER reject_insert BEFORE INSERT ON submissions BEGIN SELECT RAISE(ABORT, 'private-marker'); END";
-        command.ExecuteNonQuery();
+        db.Database.ExecuteSqlRaw("CREATE TRIGGER reject_insert BEFORE INSERT ON submissions BEGIN SELECT RAISE(ABORT, 'private-marker'); END");
         var failure = await service.Create(key);
         Assert.Equal((500, "INTERNAL_ERROR"), (failure.Status, failure.Code));
         Assert.DoesNotContain("private-marker", failure.Body.ToJsonString());
         Assert.DoesNotContain(path, failure.Body.ToJsonString());
-        command.CommandText = "DROP TRIGGER reject_insert";
-        command.ExecuteNonQuery();
+        db.Database.ExecuteSqlRaw("DROP TRIGGER reject_insert");
         Assert.Equal(202, (await service.Create(key)).Status);
     }
 
