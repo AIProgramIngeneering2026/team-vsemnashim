@@ -1,0 +1,55 @@
+using System.Net;
+using FairfaxStat.Api;
+using FairfaxStat.Core.Execution;
+using FairfaxStat.Core.Jobs;
+using FairfaxStat.Core.MatchAnalysis;
+using FairfaxStat.Core.MatchAnalysis.Metadata;
+using FairfaxStat.Storage;
+
+namespace FairfaxStat.Service;
+
+public static class FairfaxService
+{
+    public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(sp =>
+        {
+            string path = Path.GetFullPath(builder.Configuration["Fairfax:DatabasePath"] ?? "data/fairfax.sqlite",
+                builder.Environment.ContentRootPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            return new SqliteDatabase(path);
+        });
+        builder.Services.AddSingleton<SqliteJobStore>();
+        builder.Services.AddSingleton<IJobStore>(sp => sp.GetRequiredService<SqliteJobStore>());
+        builder.Services.AddSingleton<IClientJobStore>(sp => sp.GetRequiredService<SqliteJobStore>());
+        builder.Services.AddHttpClient("Deadlock", client =>
+        {
+            client.BaseAddress = new Uri("https://api.deadlock-api.com/");
+            client.Timeout = Timeout.InfiniteTimeSpan; // Dispatcher enforces the budget for the whole streamed response.
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            if (builder.Configuration["Fairfax:DeadlockApiKey"] is { Length: > 0 } key)
+                client.DefaultRequestHeaders.Add("X-API-KEY", key);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
+        }).AddTypedClient<IMatchMetadataSource, HttpMatchMetadataSource>();
+        builder.Services.AddSingleton(sp =>
+        {
+            var registry = new ToolRegistry();
+            AnalyzeMatchOperation.Register(registry, sp.GetRequiredService<IMatchMetadataSource>());
+            return registry;
+        });
+        builder.Services.AddSingleton<Dispatcher>();
+        builder.Services.AddSingleton<JobApi>();
+        builder.Services.AddHostedService<JobWorker>();
+        configure?.Invoke(builder);
+
+        var app = builder.Build();
+        app.Services.GetRequiredService<SqliteDatabase>().Migrate();
+        app.Run(app.Services.GetRequiredService<JobApi>().Handle);
+        return app;
+    }
+}

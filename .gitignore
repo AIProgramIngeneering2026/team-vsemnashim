@@ -4,3 +4,4 @@ TestResults/
 .vs/
 NoCommits/
 NoCommitThis/
+**/data/fairfax.sqlite*
