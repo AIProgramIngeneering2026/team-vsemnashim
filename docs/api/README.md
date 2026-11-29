@@ -91,6 +91,7 @@
 | `404 ROUTE_NOT_FOUND` | `request`, `path` | Такого маршрута нет. |
 | `405 METHOD_NOT_ALLOWED` | `request`, `method` | Метод не разрешён; `Allow` содержит допустимый. |
 | `409 IDEMPOTENCY_CONFLICT` | `header`, `Idempotency-Key` | Ключ относится к другому запросу. |
+| `409 INVALID_JOB_TRANSITION` | Пустой `details` | Ядро отклонило запись Job в его текущем состоянии. Управляющие команды worker остаются внутренними. |
 | `409 RESULT_NOT_READY` | `job`, `state` | Job ещё обрабатывается; повторить чтение позже. |
 | `409 JOB_FAILED` | `job`, `state` | Отчёта не будет; причина в `GET /jobs/{job_id}`. |
 | `413 PAYLOAD_TOO_LARGE` | `body`, пустая строка | Тело больше 8 192 байт. |
