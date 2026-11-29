@@ -276,7 +276,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     IdempotencyConflict:
-      description: 409 IDEMPOTENCY_CONFLICT; ключ уже связан с другими параметрами
+      description: Конфликт ключа IDEMPOTENCY_CONFLICT или отклонённая ядром запись INVALID_JOB_TRANSITION.
       content:
         application/json:
           schema:
@@ -433,6 +433,7 @@ components:
             - UNKNOWN_TOOL
             - UNAUTHORIZED
             - IDEMPOTENCY_CONFLICT
+            - INVALID_JOB_TRANSITION
             - JOB_NOT_FOUND
             - ROUTE_NOT_FOUND
             - METHOD_NOT_ALLOWED
