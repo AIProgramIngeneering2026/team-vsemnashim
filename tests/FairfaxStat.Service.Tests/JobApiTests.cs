@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using AwesomeAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -96,6 +98,47 @@ public sealed class JobApiTests : IDisposable
         Assert.Equal(1, source.Requests);
         var conflict = await service.Create(key, ServiceFixture.Body.Replace("132598836", "2"));
         Assert.Equal((409, "IDEMPOTENCY_CONFLICT"), (conflict.Status, conflict.Code));
+    }
+
+    [Fact]
+    public async Task test_create_when_same_key_has_competing_bodies_returns_one_conflict()
+    {
+        const string firstId = "132598836";
+        const string secondId = "132598837";
+        var source = new FixtureSource { AdditionalMatchId = secondId };
+        await using var service = await ServiceFixture.Start(path, source);
+        var key = Guid.NewGuid();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<(string MatchId, string Body, Reply Reply)> Submit(string matchId)
+        {
+            var body = JsonSerializer.Serialize(new { operation = "analyze_match", @params = new { match_id = matchId } });
+            await start.Task;
+            return (matchId, body, await service.Create(key, body));
+        }
+
+        var first = Submit(firstId);
+        var second = Submit(secondId);
+        start.SetResult();
+        var submissions = await Task.WhenAll(first, second);
+
+        var winner = submissions.Should().ContainSingle(x => x.Reply.Status == 202).Which;
+        var conflict = submissions.Should().ContainSingle(x => x.Reply.Status == 409).Which;
+        conflict.Reply.Code.Should().Be("IDEMPOTENCY_CONFLICT");
+        var url = winner.Reply.Location!;
+        var terminal = await service.WaitTerminal(url);
+        ((string?)terminal.Body["state"]).Should().Be("succeeded");
+        var report = await service.Send("GET", url + "/result");
+        report.Status.Should().Be(200);
+        ((string?)report.Body["match_id"]).Should().Be(winner.MatchId);
+        ((string?)report.Body["job_id"]).Should().Be(winner.Reply.Id);
+        var replay = await service.Create(key, winner.Body);
+        replay.Status.Should().Be(200);
+        replay.Id.Should().Be(winner.Reply.Id);
+        var repeatedConflict = await service.Create(key, conflict.Body);
+        repeatedConflict.Status.Should().Be(409);
+        repeatedConflict.Code.Should().Be("IDEMPOTENCY_CONFLICT");
+        source.Requests.Should().Be(1);
     }
 
     [Fact]
