@@ -114,6 +114,7 @@ public sealed class JobRecoveryTests
         else
         {
             job.Error!.Code.Should().Be("SOURCE_RATE_LIMITED");
+            job.Error.RetryAt.Should().Be(retryAt);
             job.NextAttemptAt.Should().BeNull();
         }
     }

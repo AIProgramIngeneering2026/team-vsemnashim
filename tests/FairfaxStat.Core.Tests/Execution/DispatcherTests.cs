@@ -72,7 +72,11 @@ public sealed class DispatcherTests
         result.State.Should().Be(JobState.Failed);
         result.Error!.Code.Should().Be("INTERNAL_TOOL_ERROR");
         result.Error.Message.Should().NotContain("private");
-        store.Get(id).Value.Artifacts.Should().BeNull();
+
+        var stored = store.Get(id).Value;
+        stored.State.Should().Be(JobState.Failed);
+        stored.Error!.Code.Should().Be("INTERNAL_TOOL_ERROR");
+        stored.Artifacts.Should().BeNull();
     }
 
     [Fact]
