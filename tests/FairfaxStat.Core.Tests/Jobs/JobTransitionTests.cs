@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using FairfaxStat.Core.Jobs;
 using FairfaxStat.Core.Results;
 
@@ -26,6 +27,44 @@ public sealed class JobTransitionTests
         Assert.Equal("winner", finished.Artifacts!.Report.GetProperty("label").GetString());
         Assert.Equal("7", finished.Artifacts.Snapshot.GetProperty("match_id").GetString());
         Assert.Null(finished.RunToken);
+    }
+
+    [Theory]
+    [InlineData(JobState.Queued, true)]
+    [InlineData(JobState.Running, false)]
+    [InlineData(JobState.RetryWait, false)]
+    [InlineData(JobState.Succeeded, false)]
+    [InlineData(JobState.Failed, false)]
+    public void test_start_from_each_reachable_state_only_accepts_queued(JobState initial, bool allowed)
+    {
+        var queued = NewJob();
+        var running = queued.Start(Now).Value;
+        var token = running.RunToken!.Value;
+        var job = initial switch
+        {
+            JobState.Queued => queued,
+            JobState.Running => running,
+            JobState.Succeeded => running.Complete(token, Output(), Now).Value,
+            JobState.Failed => running.Reject(token, new Error("SOURCE_DATA_INVALID", "Invalid"), Now).Value,
+            JobState.RetryWait => running.Reject(token, new Error("SOURCE_UNAVAILABLE", "Busy", true), Now).Value,
+            _ => throw new ArgumentOutOfRangeException(nameof(initial))
+        };
+
+        var started = job.Start(Now);
+
+        started.IsSuccess.Should().Be(allowed);
+        if (allowed)
+        {
+            started.Value.State.Should().Be(JobState.Running);
+            started.Value.Attempts.Should().Be(1);
+            started.Value.RunToken.Should().HaveValue();
+        }
+        else
+        {
+            started.Error.Code.Should().Be("INVALID_JOB_TRANSITION");
+            job.State.Should().Be(initial);
+            job.Attempts.Should().Be(1);
+        }
     }
 
     [Fact]
