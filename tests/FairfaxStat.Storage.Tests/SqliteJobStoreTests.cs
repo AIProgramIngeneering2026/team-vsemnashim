@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using FairfaxStat.Core.Jobs;
 using Microsoft.Data.Sqlite;
 
@@ -127,6 +128,21 @@ public sealed class SqliteJobStoreTests : IDisposable
         Assert.Equal(2, reopened.GetReport("alice", job.Id).Value.GetProperty("value").GetInt32());
         Assert.Equal(2, reopened.Get(job.Id).Value.Artifacts!.Snapshot.GetProperty("value").GetInt32());
         Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM job_artifacts"));
+    }
+
+    [Fact]
+    public void test_get_report_when_succeeded_job_loses_artifacts_returns_retryable_internal_error()
+    {
+        var job = store.CreateOrReplay("alice", Guid.NewGuid(), Candidate()).Value.Job;
+        var running = store.Start(job.Id).Value;
+        store.Complete(job.Id, running.RunToken!.Value, Artifacts(42)).IsSuccess.Should().BeTrue();
+        Execute("DELETE FROM job_artifacts");
+
+        var report = store.GetReport("alice", job.Id);
+
+        store.GetStatus("alice", job.Id).Value.State.Should().Be(JobState.Succeeded);
+        report.Error.Code.Should().Be("INTERNAL_ERROR");
+        report.Error.Retryable.Should().BeTrue();
     }
 
     [Fact]
