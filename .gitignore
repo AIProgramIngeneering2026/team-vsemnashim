@@ -1,6 +1,7 @@
 **/bin/
 **/obj/
 TestResults/
+/artifacts/coverage/
 .vs/
 NoCommits/
 NoCommitThis/
