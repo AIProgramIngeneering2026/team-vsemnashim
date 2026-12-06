@@ -8,6 +8,7 @@
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
     <PackageReference Include="xunit.v3" Version="4.0.2" />
     <Using Include="Xunit" />
     <ProjectReference Include="../../src/FairfaxStat.Service/FairfaxStat.Service.csproj" />

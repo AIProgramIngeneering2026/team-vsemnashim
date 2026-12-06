@@ -12,6 +12,7 @@ namespace FairfaxStat.Service.Tests;
 internal sealed class FixtureSource : HttpMessageHandler
 {
     private readonly byte[] fixture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "match.json"));
+    internal string? AdditionalMatchId { get; init; }
     internal int Requests;
     internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource? Gate { get; init; }
@@ -22,10 +23,20 @@ internal sealed class FixtureSource : HttpMessageHandler
         Started.TrySetResult();
         if (Gate is not null)
             await Gate.Task.WaitAsync(token);
-        var expected = "https://api.deadlock-api.com/v1/matches/132598836/metadata?disable_steam=true";
-        if (request.Method != HttpMethod.Get || request.RequestUri?.AbsoluteUri != expected)
+        static string Url(string id) => $"https://api.deadlock-api.com/v1/matches/{id}/metadata?disable_steam=true";
+        if (request.Method != HttpMethod.Get)
+            return new(HttpStatusCode.MethodNotAllowed);
+        var url = request.RequestUri?.AbsoluteUri;
+        var content = fixture;
+        if (AdditionalMatchId is { } extra && url == Url(extra))
+        {
+            var document = JsonNode.Parse(fixture)!;
+            document["match_info"]!["match_id"] = ulong.Parse(extra, System.Globalization.CultureInfo.InvariantCulture);
+            content = Encoding.UTF8.GetBytes(document.ToJsonString());
+        }
+        else if (url != Url("132598836"))
             return new(HttpStatusCode.NotFound);
-        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(fixture) };
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(content) };
         response.Content.Headers.ContentType = new("application/json");
         return response;
     }
