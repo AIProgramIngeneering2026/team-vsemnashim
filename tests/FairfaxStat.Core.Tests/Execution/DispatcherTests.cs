@@ -1,4 +1,6 @@
 using System.Text.Json;
+using AwesomeAssertions;
+using NSubstitute;
 using FairfaxStat.Core.Execution;
 using FairfaxStat.Core.Jobs;
 using FairfaxStat.Core.Results;
@@ -42,15 +44,39 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public async Task Tool_exception_becomes_failed_job_with_public_error()
+    public void test_submit_with_unknown_operation_returns_field_error_before_execution()
+    {
+        registry.Register(tool);
+        var jobStore = Substitute.For<IJobStore>();
+        var subject = new Dispatcher(registry, jobStore);
+        var parameters = JsonSerializer.SerializeToElement(3);
+
+        var result = subject.Submit("missing-operation", parameters);
+
+        result.Error.Code.Should().Be("UNKNOWN_TOOL");
+        result.Error.Details.Should().ContainSingle().Which.Field.Should().Be("/operation");
+        jobStore.DidNotReceive().Add(Arg.Any<Job>());
+        tool.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task test_run_when_tool_throws_fails_job_without_publishing()
     {
         tool.Execute = _ => throw new InvalidOperationException("private exception text");
         registry.Register(tool);
-        var result = (await dispatcher.RunAsync(Submit(), TestContext.Current.CancellationToken)).Value;
-        Assert.Equal(JobState.Failed, result.State);
-        Assert.Equal("INTERNAL_TOOL_ERROR", result.Error!.Code);
-        Assert.DoesNotContain("private", result.Error.Message);
-        Assert.Null(result.Artifacts);
+        var id = Submit();
+
+        var result = (await dispatcher.RunAsync(id, TestContext.Current.CancellationToken)).Value;
+
+        tool.Calls.Should().Be(1);
+        result.State.Should().Be(JobState.Failed);
+        result.Error!.Code.Should().Be("INTERNAL_TOOL_ERROR");
+        result.Error.Message.Should().NotContain("private");
+
+        var stored = store.Get(id).Value;
+        stored.State.Should().Be(JobState.Failed);
+        stored.Error!.Code.Should().Be("INTERNAL_TOOL_ERROR");
+        stored.Artifacts.Should().BeNull();
     }
 
     [Fact]

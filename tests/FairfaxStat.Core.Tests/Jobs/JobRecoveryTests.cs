@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using FairfaxStat.Core.Jobs;
 using FairfaxStat.Core.Results;
 
@@ -75,6 +76,71 @@ public sealed class JobRecoveryTests
             Assert.Equal("SOURCE_RATE_LIMITED", changed.Error!.Code);
         else
             Assert.Equal(now.AddSeconds(expected), changed.NextAttemptAt);
+    }
+
+    [Theory]
+    [InlineData(false, JobState.RetryWait)]
+    [InlineData(true, JobState.Queued)]
+    public void test_complete_after_recovery_rejects_previous_owner_before_next_start(bool requeue, JobState expected)
+    {
+        var running = JobTransitionTests.NewJob().Start(DateTimeOffset.UnixEpoch).Value;
+        var waiting = running.Recover(running.LeaseUntil!.Value).Value;
+        var due = waiting.NextAttemptAt!.Value;
+        var job = requeue ? waiting.Requeue(due).Value : waiting;
+
+        var late = job.Complete(running.RunToken!.Value, JobTransitionTests.Output("stale"), due);
+
+        late.Error.Code.Should().Be("STALE_ATTEMPT");
+        job.State.Should().Be(expected);
+        job.Artifacts.Should().BeNull();
+        job.Attempts.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(5, JobState.RetryWait)]
+    [InlineData(120, JobState.Failed)]
+    public void test_reject_with_fractional_retry_after_rounds_up_or_exhausts_limit(int seconds, JobState expected)
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var running = JobTransitionTests.NewJob().Start(now).Value;
+        var retryAt = now.AddSeconds(seconds).AddTicks(1);
+        var reason = new Error("SOURCE_UNAVAILABLE", "Busy", true, retryAt);
+
+        var job = running.Reject(running.RunToken!.Value, reason, now).Value;
+
+        job.State.Should().Be(expected);
+        if (expected == JobState.RetryWait)
+            job.NextAttemptAt.Should().Be(now.AddSeconds(6));
+        else
+        {
+            job.Error!.Code.Should().Be("SOURCE_RATE_LIMITED");
+            job.Error.RetryAt.Should().Be(retryAt);
+            job.NextAttemptAt.Should().BeNull();
+        }
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    public void test_complete_at_deadline_boundary_only_publishes_before_deadline(int ticks, bool accepted)
+    {
+        var running = JobTransitionTests.NewJob().Start(DateTimeOffset.UnixEpoch).Value;
+        var report = JobTransitionTests.Output("on time");
+        var completedAt = running.DeadlineAt!.Value.AddTicks(ticks);
+
+        var result = running.Complete(running.RunToken!.Value, report, completedAt);
+
+        result.IsSuccess.Should().Be(accepted);
+        if (accepted)
+        {
+            result.Value.State.Should().Be(JobState.Succeeded);
+            result.Value.Artifacts!.Report.GetProperty("label").GetString().Should().Be("on time");
+        }
+        else
+        {
+            result.Error.Code.Should().Be("INVALID_JOB_TRANSITION");
+            running.Artifacts.Should().BeNull();
+        }
     }
 
     [Fact]
