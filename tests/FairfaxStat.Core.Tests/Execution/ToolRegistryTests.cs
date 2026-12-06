@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using FairfaxStat.Core.Execution;
 using FairfaxStat.Core.Jobs;
 using FairfaxStat.Core.Results;
@@ -19,6 +20,21 @@ public sealed class ToolRegistryTests
             return ValueTask.FromResult(Execute(input));
         }
         public bool AcceptsOutput(int input, int output, ToolContext context) => AcceptOutput;
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(8)]
+    public void test_find_tool_with_unregistered_version_returns_version_unavailable(int version)
+    {
+        var registry = new ToolRegistry();
+        var tool = new TestTool();
+        registry.Register(tool);
+
+        var result = registry.FindTool(tool.Key with { Version = version });
+
+        result.Error.Code.Should().Be("TOOL_VERSION_UNAVAILABLE");
+        registry.FindTool(tool.Key).Value.Descriptor.Should().Be(tool.Descriptor);
     }
 
     [Fact]

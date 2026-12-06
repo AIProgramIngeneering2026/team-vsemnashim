@@ -1,4 +1,6 @@
 using System.Text;
+using AwesomeAssertions;
+using NSubstitute;
 using FairfaxStat.Core.Execution;
 using FairfaxStat.Core.MatchAnalysis.Metadata;
 using FairfaxStat.Core.Results;
@@ -57,11 +59,37 @@ public sealed class FetchMatchMetadataTests
     }
 
     [Fact]
-    public async Task Invalid_internal_input_never_calls_the_source()
+    public async Task test_fetch_when_source_is_rate_limited_preserves_retry_and_reads_once()
     {
-        var source = new Source(Valid);
-        var result = await new FetchMatchMetadataTool(source).RunAsync(new("007"), Context, TestContext.Current.CancellationToken);
-        Assert.Equal("TOOL_INPUT_INVALID", result.Error.Code);
-        Assert.Equal(0, source.Calls);
+        var source = Substitute.For<IMatchMetadataSource>();
+        var cancellation = TestContext.Current.CancellationToken;
+        var retryAt = DateTimeOffset.UnixEpoch.AddMinutes(1);
+        var error = new Error("SOURCE_RATE_LIMITED", "Busy", true, retryAt);
+        source.ReadAsync(Id, cancellation).Returns(ValueTask.FromResult(Result<ReadOnlyMemory<byte>>.Fail(error)));
+        var tool = new FetchMatchMetadataTool(source);
+
+        var result = await tool.RunAsync(new(Id), Context, cancellation);
+
+        result.Error.Code.Should().Be("SOURCE_RATE_LIMITED");
+        result.Error.Retryable.Should().BeTrue();
+        result.Error.RetryAt.Should().Be(retryAt);
+        await source.Received(1).ReadAsync(Id, cancellation);
+        source.ReceivedCalls().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("007")]
+    [InlineData("0")]
+    [InlineData("18446744073709551616")]
+    public async Task test_fetch_with_noncanonical_match_id_rejects_before_reading(string matchId)
+    {
+        var source = Substitute.For<IMatchMetadataSource>();
+        var tool = new FetchMatchMetadataTool(source);
+
+        var result = await tool.RunAsync(new(matchId), Context, TestContext.Current.CancellationToken);
+
+        result.Error.Code.Should().Be("TOOL_INPUT_INVALID");
+        result.Error.Details.Should().ContainSingle().Which.Field.Should().Be("/match_id");
+        await source.DidNotReceive().ReadAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 }
