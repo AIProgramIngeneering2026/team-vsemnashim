@@ -12,7 +12,11 @@ try {
     dotnet test --solution FairfaxStat.sln --configuration Release --results-directory $run --coverage --coverage-settings (Join-Path (Get-Location) 'tests/coverage.config')
     if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки или тестов.' }
 
-    $reports = @(Get-ChildItem -LiteralPath $run -Recurse -File -Filter '*.coverage')
+    # Newer SDKs can write an aggregate under merged/ alongside the per-project reports.
+    $mergedPrefix = (Join-Path $run 'merged') + [IO.Path]::DirectorySeparatorChar
+    $reports = @(Get-ChildItem -LiteralPath $run -Recurse -File -Filter '*.coverage' | Where-Object {
+        -not $_.FullName.StartsWith($mergedPrefix, [StringComparison]::Ordinal)
+    })
     $projectCount = @(Get-ChildItem tests -Recurse -File -Filter '*.Tests.csproj').Count
     if ($reports.Count -ne $projectCount -or $reports.Count -eq 0) {
         throw "Получено отчётов: $($reports.Count), тестовых проектов: $projectCount."
