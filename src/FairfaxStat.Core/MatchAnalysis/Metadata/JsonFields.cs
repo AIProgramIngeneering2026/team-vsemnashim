@@ -15,12 +15,25 @@ internal static class JsonFields
         element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var number) &&
         double.IsFinite(number) && number >= 0 ? number : null;
 
+    private static string? ReadIdString(JsonElement element)
+    {
+        try
+        {
+            return element.GetString();
+        }
+        catch (InvalidOperationException)
+        {
+            // JsonDocument defers decoding strings, including unpaired surrogate escapes.
+            return null;
+        }
+    }
+
     internal static string? Id(this JsonElement element)
     {
         var text = element.ValueKind switch
         {
             JsonValueKind.Number => element.GetRawText(),
-            JsonValueKind.String => element.GetString(),
+            JsonValueKind.String => ReadIdString(element),
             _ => null
         };
         if (text is null || (text.Length > 1 && text[0] == '0') || !MatchId.TryParse(text, out var value))
