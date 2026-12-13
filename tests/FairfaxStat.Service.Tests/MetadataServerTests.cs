@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -43,6 +44,7 @@ public sealed class MetadataServerTests : IDisposable
         {
             ((string?)terminal.Body["state"]).Should().Be("failed");
             (result.Status, result.Code).Should().Be((409, "JOB_FAILED"));
+            ((bool?)result.Body["error"]?["retryable"]).Should().BeFalse();
             return;
         }
 
@@ -51,7 +53,11 @@ public sealed class MetadataServerTests : IDisposable
         result.Id.Should().Be(created.Id);
         ((string?)result.Body["match_id"]).Should().Be("132598836");
         ((double?)result.Body["duration_s"]).Should().Be(2535);
-        result.Body["players"]!.AsArray().Count.Should().Be(2);
+        var expected = JsonNode.Parse(fixture)!["match_info"]!["players"]!.AsArray()
+            .Select(player => ((int)player!["player_slot"]!, player["account_id"]!.ToString()));
+        var actual = result.Body["players"]!.AsArray()
+            .Select(player => ((int)player!["player_slot"]!, player["account_id"]!.GetValue<string>()));
+        actual.Should().BeEquivalentTo(expected);
     }
 
     private static async Task<WebApplication> StartFake(RequestDelegate respond)
