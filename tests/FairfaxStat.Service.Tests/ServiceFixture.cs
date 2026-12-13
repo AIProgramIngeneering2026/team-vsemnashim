@@ -55,7 +55,14 @@ internal sealed class ServiceFixture(WebApplication app, HttpClient client) : IA
     internal const string Body = """{"operation":"analyze_match","params":{"match_id":"132598836"}}""";
     private static readonly OpenApiContract Contract = new();
 
-    internal static async Task<ServiceFixture> Start(string path, FixtureSource source, TimeProvider? clock = null)
+    internal static Task<ServiceFixture> Start(string path, FixtureSource source, TimeProvider? clock = null) =>
+        StartConfigured(path, client => client.ConfigurePrimaryHttpMessageHandler(() => source), clock);
+
+    internal static Task<ServiceFixture> StartWithServer(string path, Uri address) =>
+        StartConfigured(path, client => client.ConfigureHttpClient(http => http.BaseAddress = address));
+
+    private static async Task<ServiceFixture> StartConfigured(string path, Action<IHttpClientBuilder> configure,
+        TimeProvider? clock = null)
     {
         var app = FairfaxService.Build([], builder =>
         {
@@ -64,7 +71,8 @@ internal sealed class ServiceFixture(WebApplication app, HttpClient client) : IA
             builder.Logging.ClearProviders();
             if (clock is not null)
                 builder.Services.AddSingleton(clock);
-            builder.Services.AddHttpClient("Deadlock").ConfigurePrimaryHttpMessageHandler(() => source);
+            builder.Configuration["Fairfax:DeadlockApiKey"] = null;
+            configure(builder.Services.AddHttpClient("Deadlock"));
         });
         await app.StartAsync();
         return new(app, new HttpClient { BaseAddress = new Uri(app.Urls.Single()) });
