@@ -47,6 +47,18 @@ pwsh ./scripts/test-coverage.ps1
 
 GitHub Actions запускает тот же скрипт на каждом PR и при обновлении `main`. Для блокировки слияния администратор командного репозитория выбирает проверку **Tests and coverage** в правиле защиты `main` (Require status checks to pass). Объединённый отчёт доступен в артефакте `coverage`.
 
+## Проверка интеграции с Deadlock API
+
+Из корня чистого клона с .NET SDK 10 запустите:
+
+```sh
+dotnet test --project tests/FairfaxStat.Service.Tests/FairfaxStat.Service.Tests.csproj
+```
+
+[MetadataServerTests](tests/FairfaxStat.Service.Tests/MetadataServerTests.cs) запускает FairfaxStat с временной SQLite и отдельный HTTP-сервер на свободном порту loopback. Тест меняет `BaseAddress` именованного клиента `Deadlock` и отключает ключ. Адаптер, HTTP-обработчик, worker и выдача отчёта работают как при обычном запуске. Для восстановления пакетов нужен NuGet. Доступ к Deadlock API и учётные данные не нужны.
+
+Fake возвращает одну [фикстуру](tests/FairfaxStat.Core.Tests/Fixtures/match-132598836.json) с разными статусами. При 200 и `application/json` проверяем ID, длительность и участников в результате Job. При 404 или редиректе проверяем код ошибки, отсутствие отчёта и единственный GET с `disable_steam=true`. [CI](.github/workflows/tests.yml) запускает проект вместе со всем решением при каждом PR и обновлении `main`.
+
 ## Запуск только тестов
 
 ```sh
