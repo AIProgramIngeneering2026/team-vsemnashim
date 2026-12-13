@@ -7,8 +7,11 @@ namespace FairfaxStat.Core.Jobs;
 public sealed record Job
 {
     public const int MaxAttempts = 3;
+    public static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(90);
+
+    private DateTimeOffset OperationDeadline => CreatedAt + OperationTimeout;
 
     private Job() { }
     public Guid Id { get; private init; }
@@ -40,10 +43,12 @@ public sealed record Job
     {
         if (State != JobState.Queued || Attempts >= MaxAttempts)
             return Invalid();
+        var attemptDeadline = now + AttemptTimeout;
         return Result<Job>.Ok(this with
         {
             State = JobState.Running, Attempts = Attempts + 1, RunToken = Guid.NewGuid(),
-            LeaseUntil = now + LeaseDuration, DeadlineAt = now + AttemptTimeout, UpdatedAt = now
+            LeaseUntil = now + LeaseDuration, UpdatedAt = now,
+            DeadlineAt = attemptDeadline < OperationDeadline ? attemptDeadline : OperationDeadline
         });
     }
 
@@ -63,6 +68,8 @@ public sealed record Job
     {
         if (CheckOwner(token, now) is { } error)
             return Result<Job>.Fail(error);
+        if (now >= OperationDeadline)
+            return OperationExpired(now);
         if (now >= DeadlineAt)
             return FinishFailure(new("PROCESSING_TIMEOUT", "Истёк срок попытки."), now);
 
@@ -110,8 +117,16 @@ public sealed record Job
         RunToken = null, DeadlineAt = null, LeaseUntil = null, UpdatedAt = now
     };
 
-    private Result<Job> Wait(Error reason, DateTimeOffset now, TimeSpan delay) =>
-        Result<Job>.Ok(Release(now) with { State = JobState.RetryWait, LastError = reason, NextAttemptAt = now + delay });
+    private Result<Job> Wait(Error reason, DateTimeOffset now, TimeSpan delay)
+    {
+        var next = now + delay;
+        if (next >= OperationDeadline)
+            return OperationExpired(now);
+        return Result<Job>.Ok(Release(now) with { State = JobState.RetryWait, LastError = reason, NextAttemptAt = next });
+    }
+
+    private Result<Job> OperationExpired(DateTimeOffset now) =>
+        FinishFailure(new("PROCESSING_TIMEOUT", "Недостаточно времени для завершения операции."), now);
 
     private Result<Job> FinishFailure(Error reason, DateTimeOffset now) =>
         Result<Job>.Ok(Release(now) with { State = JobState.Failed, Error = reason, FinishedAt = now });

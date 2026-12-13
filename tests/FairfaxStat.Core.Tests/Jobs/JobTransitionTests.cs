@@ -8,8 +8,8 @@ namespace FairfaxStat.Core.Tests.Jobs;
 public sealed class JobTransitionTests
 {
     internal static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
-    internal static Job NewJob() => Job.Create("analyze_match", JsonSerializer.SerializeToElement(new { match_id = "7" }),
-        [new ToolKey("fetch_match_metadata", 1)], Now);
+    internal static Job NewJob(DateTimeOffset? createdAt = null) => Job.Create("analyze_match", JsonSerializer.SerializeToElement(new { match_id = "7" }),
+        [new ToolKey("fetch_match_metadata", 1)], createdAt ?? Now);
     internal static JobArtifacts Output(string label = "winner") => new(
         JsonSerializer.SerializeToElement(new { match_id = "7" }), JsonSerializer.SerializeToElement(new { label }));
 
