@@ -8,7 +8,7 @@ public sealed class JobStoreTests
     public async Task Only_one_worker_acquires_a_job_when_two_arrive_together()
     {
         var store = new InMemoryJobStore(TimeProvider.System);
-        var job = store.Add(JobTransitionTests.NewJob()).Value;
+        var job = store.Add(JobTransitionTests.NewJob(store.Clock.GetUtcNow())).Value;
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var workers = Enumerable.Range(0, 2).Select(async _ =>
         {
@@ -26,7 +26,7 @@ public sealed class JobStoreTests
     public void Duplicate_completion_cannot_replace_the_first_report()
     {
         var store = new InMemoryJobStore(TimeProvider.System);
-        var id = store.Add(JobTransitionTests.NewJob()).Value.Id;
+        var id = store.Add(JobTransitionTests.NewJob(store.Clock.GetUtcNow())).Value.Id;
         var token = store.Start(id).Value.RunToken!.Value;
         Assert.True(store.Complete(id, token, JobTransitionTests.Output("first")).IsSuccess);
         Assert.False(store.Complete(id, token, JobTransitionTests.Output("second")).IsSuccess);

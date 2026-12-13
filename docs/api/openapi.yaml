@@ -27,6 +27,7 @@ x-limits:
   metadata-timeout-seconds: 30
   report-timeout-seconds: 20
   attempt-timeout-seconds: 60
+  operation-timeout-seconds: 300
   lease-seconds: 90
   max-attempts: 3
   retry-delays-seconds: [5, 30]

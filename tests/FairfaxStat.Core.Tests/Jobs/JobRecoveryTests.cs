@@ -38,6 +38,20 @@ public sealed class JobRecoveryTests
     }
 
     [Fact]
+    public void RecoveryCannotScheduleAnotherAttemptAtOperationDeadline()
+    {
+        var created = DateTimeOffset.UnixEpoch;
+        var job = JobTransitionTests.NewJob().Start(created.AddSeconds(205)).Value;
+
+        var recovered = job.Recover(job.LeaseUntil!.Value).Value;
+
+        recovered.State.Should().Be(JobState.Failed);
+        recovered.Error!.Code.Should().Be("PROCESSING_TIMEOUT");
+        recovered.NextAttemptAt.Should().BeNull();
+        recovered.RunToken.Should().BeNull();
+    }
+
+    [Fact]
     public void Three_lost_leases_exhaust_the_budget()
     {
         var clock = new ManualClock();
