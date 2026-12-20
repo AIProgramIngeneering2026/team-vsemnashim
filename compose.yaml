@@ -35,7 +35,7 @@ services:
       - /bin/sh
       - -ec
       - |
-        export ConnectionStrings__Jobs="Host=db;Database=fairfax;Username=fairfax;Password=$$(cat /run/fairfax/password);Timeout=3;Command Timeout=5"
+        export ConnectionStrings__Jobs="Host=db;Database=fairfax;Username=fairfax;Password=$$(cat /run/fairfax/password);Timeout=3;Command Timeout=5;GSS Encryption Mode=Disable"
         exec dotnet FairfaxStat.Service.dll "$$@"
       - fairfax
 volumes:

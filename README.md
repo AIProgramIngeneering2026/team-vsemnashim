@@ -4,6 +4,27 @@
 
 Команда: `vsemnashim`. Репозиторий: `team-vsemnashim`.
 
+## Запуск в Docker
+
+Нужен Docker с Linux-контейнерами и Compose v2. В чистом клоне из корня проекта выполните одну команду.
+
+```sh
+docker compose up -d --build
+```
+
+API доступен только локально на `http://127.0.0.1:5080`. При необходимости скопируйте [.env.example](.env.example) в `.env` и измените `FAIRFAX_PORT`. Compose ждёт PostgreSQL 16 и запускает API с `ConnectionStrings__Jobs`. Для локального стенда пароль автоматически создаётся на отдельном томе при первом запуске. Порт БД на хост не публикуется. Ключ Deadlock API и личные токены не требуются. Первый запуск скачивает образы и пакеты NuGet.
+
+```sh
+docker compose ps
+curl -i http://127.0.0.1:5080/health/live
+curl -i http://127.0.0.1:5080/health/ready
+docker compose logs --tail 30 api
+```
+
+Дождитесь `200 ok` от обеих проб. Для проверки решения на хосте с .NET SDK 10 выполните `dotnet test --solution FairfaxStat.sln`. Для проверки импорта в отдельной PostgreSQL нужны Docker и PowerShell 7, команда `pwsh ./scripts/test-postgres.ps1`. [Разбор отказа источника](docs/incident.md) воспроизводится без внешнего сервиса.
+
+Остановите стенд командой `docker compose down`. Тома БД и её пароля сохраняются вместе. Не удаляйте том пароля отдельно от базы.
+
 ## Запуск API
 
 Для сервиса нужен .NET SDK 10. Из корня репозитория запустите API на локальном адресе.
