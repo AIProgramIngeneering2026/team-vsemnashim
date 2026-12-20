@@ -8,12 +8,15 @@ public sealed class HttpMatchMetadataSource(HttpClient client, TimeProvider cloc
 {
     private const int Limit = 32 * 1024 * 1024;
 
-    public async ValueTask<Result<ReadOnlyMemory<byte>>> ReadAsync(string matchId, CancellationToken cancellation)
+    public async ValueTask<Result<ReadOnlyMemory<byte>>> ReadAsync(string matchId, CancellationToken cancellation,
+        string? correlationId = null)
     {
         try
         {
-            using var response = await client.GetAsync($"v1/matches/{matchId}/metadata?disable_steam=true",
-                HttpCompletionOption.ResponseHeadersRead, cancellation);
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"v1/matches/{matchId}/metadata?disable_steam=true");
+            if (correlationId is not null)
+                request.Headers.Add("X-Correlation-ID", correlationId);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
             if ((int)response.StatusCode != 200)
                 return HttpError((int)response.StatusCode, response.Headers.RetryAfter);
             if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))

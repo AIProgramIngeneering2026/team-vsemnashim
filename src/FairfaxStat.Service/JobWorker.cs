@@ -22,20 +22,51 @@ public sealed class JobWorker(SqliteJobStore store, Dispatcher dispatcher, ILogg
             Advance(JobState.RetryWait, store.Requeue);
             foreach (var id in Due(JobState.Queued))
             {
-                var run = await dispatcher.RunAsync(id, stoppingToken);
-                if (!run.IsSuccess)
-                    logger.LogWarning("Обработка Job {JobId} завершилась с кодом {Code}.", id, run.Error.Code);
+                Job? started = null;
+                var run = await dispatcher.RunAsync(id, stoppingToken, job =>
+                {
+                    started = job;
+                    LogJob(job, "job_started", "running");
+                });
+                if (run.IsSuccess)
+                    LogTransition(run.Value);
+                else
+                    logger.LogWarning("dispatch_error {correlation_id} {job_id} {error_code}",
+                        started?.CreationRequestId, id, run.Error.Code);
             }
         } while (await poll.WaitForNextTickAsync(stoppingToken));
     }
+
+    private void LogTransition(Job job)
+    {
+        switch (job.State)
+        {
+            case JobState.Succeeded:
+                LogJob(job, "job_finished", "succeeded");
+                break;
+            case JobState.Failed:
+                LogJob(job, "job_finished", "failed", job.Error!.Code);
+                break;
+            case JobState.RetryWait:
+                LogJob(job, "job_retry", "retry_wait", job.LastError!.Code);
+                break;
+        }
+    }
+
+    private void LogJob(Job job, string name, string outcome, string? error = null) =>
+        logger.Log(error is null ? LogLevel.Information : LogLevel.Warning,
+            "{event} {correlation_id} {job_id} {operation} {attempt} {outcome} {error_code}",
+            name, job.CreationRequestId, job.Id, job.Operation, job.Attempts, outcome, error);
 
     private void Advance(JobState state, Func<Guid, Result<Job>> transition)
     {
         foreach (var id in Due(state))
         {
             var result = transition(id);
-            if (!result.IsSuccess)
-                logger.LogWarning("Переход Job {JobId} завершился с кодом {Code}.", id, result.Error.Code);
+            if (result.IsSuccess)
+                LogTransition(result.Value);
+            else
+                logger.LogWarning("transition_error {job_id} {error_code}", id, result.Error.Code);
         }
     }
 

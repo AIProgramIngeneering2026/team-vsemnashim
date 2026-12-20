@@ -29,19 +29,21 @@ public sealed class Dispatcher(ToolRegistry registry, IJobStore store)
 
     public Task<Result<Job>> RunAsync(Guid id) => RunAsync(id, CancellationToken.None);
 
-    public async Task<Result<Job>> RunAsync(Guid id, CancellationToken stopping)
+    public async Task<Result<Job>> RunAsync(Guid id, CancellationToken stopping, Action<Job>? onStarted = null)
     {
         stopping.ThrowIfCancellationRequested();
         var start = store.Start(id);
         if (!start.IsSuccess)
             return start;
         var job = start.Value;
+        onStarted?.Invoke(job);
         var token = job.RunToken!.Value;
         var operation = registry.FindOperation(job.Operation);
         if (!operation.IsSuccess || operation.Value.Steps.Length != job.Versions.Length)
             return store.Reject(id, token, new("TOOL_VERSION_UNAVAILABLE", "Описание операции недоступно."));
 
-        var context = new ToolContext(id, job.Attempts, job.Versions, job.DeadlineAt!.Value, store.Clock);
+        var context = new ToolContext(id, job.Attempts, job.Versions, job.DeadlineAt!.Value, store.Clock,
+            job.CreationRequestId);
         var outputs = new List<object>();
         object previous = job.Parameters;
         try

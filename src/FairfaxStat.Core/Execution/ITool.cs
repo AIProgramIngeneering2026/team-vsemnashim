@@ -8,7 +8,7 @@ public sealed record ToolDescriptor(ToolKey Key, string InputSchema, string Outp
     TimeSpan Timeout, Error TimeoutError);
 
 public sealed record ToolContext(Guid JobId, int Attempt, ImmutableArray<ToolKey> Versions,
-    DateTimeOffset DeadlineAt, TimeProvider Clock)
+    DateTimeOffset DeadlineAt, TimeProvider Clock, string? CorrelationId = null)
 {
     public Error? Validate(ToolKey key)
     {
