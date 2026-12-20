@@ -1,0 +1,8 @@
+**
+!src/
+!src/**/
+!src/**/*.cs
+!src/**/*.csproj
+src/**/obj/
+src/**/bin/
+src/**/data/

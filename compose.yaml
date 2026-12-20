@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: fairfax
+      POSTGRES_USER: fairfax
+      POSTGRES_PASSWORD_FILE: /run/fairfax/password
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -s /run/fairfax/password ]; then
+          cat /proc/sys/kernel/random/uuid > /run/fairfax/password
+          chmod 0444 /run/fairfax/password
+        fi
+        exec docker-entrypoint.sh postgres
+    volumes:
+      - jobs:/var/lib/postgresql/data
+      - credentials:/run/fairfax
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fairfax", "-d", "fairfax"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FAIRFAX_PORT:-5080}:8080"
+    volumes:
+      - credentials:/run/fairfax:ro
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        export ConnectionStrings__Jobs="Host=db;Database=fairfax;Username=fairfax;Password=$$(cat /run/fairfax/password);Timeout=3;Command Timeout=5"
+        exec dotnet FairfaxStat.Service.dll "$$@"
+      - fairfax
+volumes:
+  jobs:
+  credentials:
