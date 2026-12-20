@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace FairfaxStat.Storage;
 
-internal sealed class JobsDbContext(DbContextOptions<JobsDbContext> options) : DbContext(options)
+internal class JobsDbContext(DbContextOptions options) : DbContext(options)
 {
     internal DbSet<Job> Jobs => Set<Job>();
     internal DbSet<Submission> Submissions => Set<Submission>();

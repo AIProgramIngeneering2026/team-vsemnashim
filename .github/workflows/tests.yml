@@ -21,6 +21,9 @@ jobs:
       - name: Run tests and enforce line coverage
         shell: pwsh
         run: ./scripts/test-coverage.ps1
+      - name: Check SQLite import and PostgreSQL submissions
+        shell: pwsh
+        run: ./scripts/test-postgres.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

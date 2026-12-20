@@ -10,7 +10,7 @@ public sealed class SqliteJobStoreTests : IDisposable
     private readonly string path = Path.Combine(Path.GetTempPath(), $"fairfax-{Guid.NewGuid():N}.sqlite");
     private readonly TestClock clock = new();
     private readonly SqliteDatabase database;
-    private readonly SqliteJobStore store;
+    private readonly EfJobStore store;
 
     public SqliteJobStoreTests()
     {
@@ -79,7 +79,7 @@ public sealed class SqliteJobStoreTests : IDisposable
         for (int i = 0; i < 99; i++)
             Assert.True(store.Add(Candidate()).IsSuccess);
         var attempts = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Task.Run(() =>
-            new SqliteJobStore(new(path), clock).CreateOrReplay("alice", Guid.NewGuid(), Candidate()))));
+            new EfJobStore(new SqliteDatabase(path), clock).CreateOrReplay("alice", Guid.NewGuid(), Candidate()))));
         Assert.Single(attempts, result => result.IsSuccess);
         Assert.All(attempts.Where(result => !result.IsSuccess), result => Assert.Equal("QUEUE_FULL", result.Error.Code));
         Assert.Equal(100L, Scalar("SELECT COUNT(*) FROM jobs"));
@@ -90,10 +90,10 @@ public sealed class SqliteJobStoreTests : IDisposable
     {
         var key = Guid.NewGuid();
         var attempts = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(() =>
-            new SqliteJobStore(new(path), clock).CreateOrReplay("alice", key, Candidate()).Value)));
+            new EfJobStore(new SqliteDatabase(path), clock).CreateOrReplay("alice", key, Candidate()).Value)));
         Assert.Single(attempts, a => a.Created);
         var id = Assert.Single(attempts.Select(a => a.Job.Id).Distinct());
-        var reopened = new SqliteJobStore(new(path), clock);
+        var reopened = new EfJobStore(new SqliteDatabase(path), clock);
         Assert.Equal(id, reopened.CreateOrReplay("alice", key, Candidate()).Value.Job.Id);
         Assert.Equal("IDEMPOTENCY_CONFLICT", reopened.CreateOrReplay("alice", key, Candidate("2")).Error.Code);
         Assert.NotEqual(id, reopened.CreateOrReplay("bob", key, Candidate()).Value.Job.Id);
@@ -124,7 +124,7 @@ public sealed class SqliteJobStoreTests : IDisposable
         Execute("DROP TRIGGER fail_report");
         Assert.True(store.Complete(job.Id, token, Artifacts(2)).IsSuccess);
         Assert.False(store.Complete(job.Id, token, Artifacts(3)).IsSuccess);
-        var reopened = new SqliteJobStore(new(path), clock);
+        var reopened = new EfJobStore(new SqliteDatabase(path), clock);
         Assert.Equal(2, reopened.GetReport("alice", job.Id).Value.GetProperty("value").GetInt32());
         Assert.Equal(2, reopened.Get(job.Id).Value.Artifacts!.Snapshot.GetProperty("value").GetInt32());
         Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM job_artifacts"));
@@ -151,7 +151,7 @@ public sealed class SqliteJobStoreTests : IDisposable
         var first = store.Add(Candidate()).Value;
         var second = store.Add(Candidate()).Value;
         var token = store.Start(first.Id).Value.RunToken!.Value;
-        var reopened = new SqliteJobStore(new(path), clock);
+        var reopened = new EfJobStore(new SqliteDatabase(path), clock);
         Assert.Empty(reopened.FindDue(JobState.Running).Value);
         Assert.Equal("WORKER_BUSY", reopened.Start(second.Id).Error.Code);
         clock.Advance(Job.LeaseDuration);

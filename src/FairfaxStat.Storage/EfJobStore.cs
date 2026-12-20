@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using FairfaxStat.Core.Jobs;
 using FairfaxStat.Core.Results;
@@ -6,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FairfaxStat.Storage;
 
-public sealed class SqliteJobStore(SqliteDatabase database, TimeProvider clock) : IClientJobStore
+public sealed class EfJobStore(JobDatabase database, TimeProvider clock) : IClientJobStore
 {
     public TimeProvider Clock { get; } = clock;
     private static readonly Error NotFound = new("JOB_NOT_FOUND", "Задача не найдена", Details: [new("path", "job_id", "not_found")]);
@@ -114,8 +115,10 @@ public sealed class SqliteJobStore(SqliteDatabase database, TimeProvider clock) 
 
     private Result<T> Write<T>(Func<JobsDbContext, Result<T>> action) where T : notnull => Read(db =>
     {
-        // SQLite reserves the writer before the replay and capacity checks.
+        // Reserve the writer before reading capacity, replay keys or attempt ownership.
         using var transaction = db.Database.BeginTransaction();
+        if (db.Database.IsNpgsql())
+            db.Database.ExecuteSqlRaw("LOCK TABLE jobs IN SHARE ROW EXCLUSIVE MODE");
         var result = action(db);
         if (result.IsSuccess)
         {
@@ -125,8 +128,9 @@ public sealed class SqliteJobStore(SqliteDatabase database, TimeProvider clock) 
         return result;
     });
 
-    private static Result<T> StorageError<T>(SqliteException ex) where T : notnull =>
-        Result<T>.Fail(ex.SqliteErrorCode is 3 or 5 or 6 or 8 or 10 or 13 or 14
+    private static Result<T> StorageError<T>(DbException ex) where T : notnull =>
+        Result<T>.Fail(ex is SqliteException { SqliteErrorCode: 3 or 5 or 6 or 8 or 10 or 13 or 14 }
+            or Npgsql.NpgsqlException { IsTransient: true }
             ? new("STORAGE_UNAVAILABLE", "Хранилище временно недоступно.", true, Details: [new("request", "storage", "unavailable")])
             : new("INTERNAL_ERROR", "Не удалось выполнить операцию хранилища.", true));
 
@@ -137,7 +141,11 @@ public sealed class SqliteJobStore(SqliteDatabase database, TimeProvider clock) 
             using var db = database.Open();
             return action(db);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is SqliteException cause) { return StorageError<T>(cause); }
-        catch (SqliteException ex) { return StorageError<T>(ex); }
+        catch (DbUpdateException ex) when (ex.InnerException is DbException cause) { return StorageError<T>(cause); }
+        catch (DbException ex) { return StorageError<T>(ex); }
+        catch (InvalidOperationException ex) when (ex.InnerException is Npgsql.NpgsqlException cause)
+        {
+            return StorageError<T>(cause);
+        }
     }
 }
