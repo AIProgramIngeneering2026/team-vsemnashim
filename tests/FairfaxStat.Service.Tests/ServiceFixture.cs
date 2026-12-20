@@ -66,6 +66,7 @@ internal sealed class ServiceFixture(WebApplication app, HttpClient client) : IA
     {
         var app = FairfaxService.Build([], builder =>
         {
+            builder.Configuration["ConnectionStrings:Jobs"] = null;
             builder.Configuration["Fairfax:DatabasePath"] = path;
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();

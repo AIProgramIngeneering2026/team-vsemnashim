@@ -14,16 +14,18 @@ public static class FairfaxService
     {
         var builder = WebApplication.CreateBuilder(args);
         builder.Services.AddSingleton(TimeProvider.System);
-        builder.Services.AddSingleton(sp =>
+        builder.Services.AddSingleton<JobDatabase>(sp =>
         {
+            if (builder.Configuration.GetConnectionString("Jobs") is { } connection)
+                return new PostgresDatabase(connection);
             string path = Path.GetFullPath(builder.Configuration["Fairfax:DatabasePath"] ?? "data/fairfax.sqlite",
                 builder.Environment.ContentRootPath);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             return new SqliteDatabase(path);
         });
-        builder.Services.AddSingleton<SqliteJobStore>();
-        builder.Services.AddSingleton<IJobStore>(sp => sp.GetRequiredService<SqliteJobStore>());
-        builder.Services.AddSingleton<IClientJobStore>(sp => sp.GetRequiredService<SqliteJobStore>());
+        builder.Services.AddSingleton<EfJobStore>();
+        builder.Services.AddSingleton<IJobStore>(sp => sp.GetRequiredService<EfJobStore>());
+        builder.Services.AddSingleton<IClientJobStore>(sp => sp.GetRequiredService<EfJobStore>());
         builder.Services.AddHttpClient("Deadlock", client =>
         {
             client.BaseAddress = new Uri("https://api.deadlock-api.com/");
@@ -48,7 +50,22 @@ public static class FairfaxService
         configure?.Invoke(builder);
 
         var app = builder.Build();
-        app.Services.GetRequiredService<SqliteDatabase>().Migrate();
+        var database = app.Services.GetRequiredService<JobDatabase>();
+        database.Migrate();
+        app.Use(async (context, next) =>
+        {
+            var path = context.Request.Path.Value;
+            if (context.Request.Method != "GET" || path is not ("/health/live" or "/health/ready"))
+            {
+                await next(context);
+                return;
+            }
+
+            bool available = path == "/health/live" || await database.IsReadyAsync(context.RequestAborted);
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.StatusCode = available ? 200 : 503;
+            await context.Response.WriteAsync(available ? "ok" : "unavailable", context.RequestAborted);
+        });
         app.Run(app.Services.GetRequiredService<JobApi>().Handle);
         return app;
     }

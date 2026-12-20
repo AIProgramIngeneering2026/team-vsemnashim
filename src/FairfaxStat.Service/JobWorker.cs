@@ -5,7 +5,7 @@ using FairfaxStat.Storage;
 
 namespace FairfaxStat.Service;
 
-public sealed class JobWorker(SqliteJobStore store, Dispatcher dispatcher, ILogger<JobWorker> logger) : BackgroundService
+public sealed class JobWorker(EfJobStore store, Dispatcher dispatcher, ILogger<JobWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

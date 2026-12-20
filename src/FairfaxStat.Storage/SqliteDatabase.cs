@@ -4,12 +4,12 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace FairfaxStat.Storage;
 
-public sealed class SqliteDatabase(string path)
+public sealed class SqliteDatabase(string path) : JobDatabase
 {
     private readonly DbContextOptions<JobsDbContext> runtimeOptions = Options(path, SqliteOpenMode.ReadWrite);
     private readonly DbContextOptions<JobsDbContext> migrationOptions = Options(path, SqliteOpenMode.ReadWriteCreate);
 
-    internal JobsDbContext Open() => new(runtimeOptions);
+    internal override JobsDbContext Open() => new(runtimeOptions);
 
     internal static DbContextOptions<JobsDbContext> Options(string path, SqliteOpenMode mode)
     {
@@ -20,7 +20,7 @@ public sealed class SqliteDatabase(string path)
         return new DbContextOptionsBuilder<JobsDbContext>().UseSqlite(connection.ToString()).Options;
     }
 
-    public void Migrate()
+    public override void Migrate()
     {
         using var db = new JobsDbContext(migrationOptions);
         db.Database.Migrate();
