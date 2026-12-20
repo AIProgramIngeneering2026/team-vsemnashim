@@ -31,6 +31,7 @@ public sealed class JobEventTests : IDisposable
         Assert.Equal((202, 200, 200, 400), (created.Status, replay.Status, status.Status, rejected.Status));
         Assert.Equal(outcome, (string?)status.Body["state"]);
         Assert.Equal(code, status.Code);
+        Assert.Equal(rejected.CorrelationId, (string?)rejected.Body["request_id"]);
         Assert.Equal(created.CorrelationId, source.CorrelationId);
         var requests = log.Events.Where(e => e.Name == "http_request").ToArray();
         Assert.Distinct(requests.Select(e => e.Fields["correlation_id"]));
