@@ -15,6 +15,7 @@ public sealed record Job
 
     private Job() { }
     public Guid Id { get; private init; }
+    public string? CreationRequestId { get; init; }
     public string Operation { get; private init; } = "";
     public JsonElement Parameters { get; private init; }
     public ImmutableArray<ToolKey> Versions { get; private init; }

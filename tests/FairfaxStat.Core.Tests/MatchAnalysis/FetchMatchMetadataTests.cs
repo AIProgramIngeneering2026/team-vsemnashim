@@ -17,7 +17,7 @@ public sealed class FetchMatchMetadataTests
     private sealed class Source(string payload) : IMatchMetadataSource
     {
         public int Calls { get; private set; }
-        public ValueTask<Result<ReadOnlyMemory<byte>>> ReadAsync(string matchId, CancellationToken cancellation)
+        public ValueTask<Result<ReadOnlyMemory<byte>>> ReadAsync(string matchId, CancellationToken cancellation, string? correlationId = null)
         {
             Calls++;
             return ValueTask.FromResult(Result<ReadOnlyMemory<byte>>.Ok(Encoding.UTF8.GetBytes(payload)));

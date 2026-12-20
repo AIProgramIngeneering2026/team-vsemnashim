@@ -49,7 +49,8 @@ internal static class ApiResponse
             context.Response.Headers.RetryAfter = "5";
             error = error with { Retryable = true, RetryAt = clock.GetUtcNow().AddSeconds(5) };
         }
-        return Json(context, status, new { request_id = Guid.NewGuid(), error = PublicError(error) });
+        var requestId = ApiInput.IsUuid(context.TraceIdentifier, out var id) ? id : Guid.NewGuid();
+        return Json(context, status, new { request_id = requestId, error = PublicError(error) });
     }
 
     internal static Task Json<T>(HttpContext context, int status, T body)

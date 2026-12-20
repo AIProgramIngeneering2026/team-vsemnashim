@@ -19,7 +19,7 @@ public sealed class FetchMatchMetadataTool(IMatchMetadataSource source) : ITool<
             return Result<ValidatedMatchSnapshot>.Fail(invalid);
         if (input?.MatchId is not { } id || !MatchId.IsCanonical(id))
             return Result<ValidatedMatchSnapshot>.Fail(Error.Field("TOOL_INPUT_INVALID", "job", "/match_id", "invalid_id"));
-        var response = await source.ReadAsync(id, cancellation);
+        var response = await source.ReadAsync(id, cancellation, context.CorrelationId);
         return response.IsSuccess
             ? ValidatedMatchSnapshot.Read(response.Value, id, context.Clock.GetUtcNow())
             : Result<ValidatedMatchSnapshot>.Fail(response.Error);

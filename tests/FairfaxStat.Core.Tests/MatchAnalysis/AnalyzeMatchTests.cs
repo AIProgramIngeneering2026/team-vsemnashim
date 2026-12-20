@@ -83,7 +83,7 @@ public sealed class AnalyzeMatchTests
     private sealed class CountingSource : IMatchMetadataSource
     {
         public int Calls { get; private set; }
-        public ValueTask<Result<ReadOnlyMemory<byte>>> ReadAsync(string id, CancellationToken cancellation)
+        public ValueTask<Result<ReadOnlyMemory<byte>>> ReadAsync(string id, CancellationToken cancellation, string? correlationId = null)
         {
             Calls++;
             return ValueTask.FromResult(Result<ReadOnlyMemory<byte>>.Ok(Fixture));

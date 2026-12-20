@@ -22,7 +22,7 @@ public sealed class JobApi(Dispatcher dispatcher, IClientJobStore store, ILogger
         }
         catch (Exception ex) when (!context.Response.HasStarted)
         {
-            logger.LogError("Ошибка обработки HTTP-запроса ({ErrorType}).", ex.GetType().Name);
+            logger.LogError("Ошибка HTTP {correlation_id} ({error_type}).", context.TraceIdentifier, ex.GetType().Name);
             await Fail(context, new("INTERNAL_ERROR", "Внутренняя ошибка сервиса.", true));
         }
     }
@@ -85,6 +85,7 @@ public sealed class JobApi(Dispatcher dispatcher, IClientJobStore store, ILogger
             await Fail(context, ApiInput.Validation("path", "job_id", "expected_uuid_v4"));
             return;
         }
+        context.Items["job_id"] = id;
         if (result)
         {
             var report = store.GetReport(owner.Value, id);
@@ -121,13 +122,14 @@ public sealed class JobApi(Dispatcher dispatcher, IClientJobStore store, ILogger
             await Fail(context, candidate.Error);
             return;
         }
-        var accepted = store.CreateOrReplay(owner, key, candidate.Value);
+        var accepted = store.CreateOrReplay(owner, key, candidate.Value with { CreationRequestId = context.TraceIdentifier });
         if (!accepted.IsSuccess)
         {
             await Fail(context, accepted.Error);
             return;
         }
         var job = accepted.Value.Job;
+        context.Items["job_id"] = job.Id;
         context.Response.Headers.Location = $"/api/v1/jobs/{job.Id:D}";
         await ApiResponse.Json(context, accepted.Value.Created ? 202 : 200, ApiResponse.Status(job));
     }

@@ -31,6 +31,10 @@ namespace FairfaxStat.Storage.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("created_ticks");
 
+                    b.Property<string>("CreationRequestId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("creation_request_id");
+
                     b.Property<long?>("DeadlineAt")
                         .HasColumnType("INTEGER")
                         .HasColumnName("deadline_ticks");

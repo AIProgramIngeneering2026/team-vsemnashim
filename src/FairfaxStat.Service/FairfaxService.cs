@@ -13,6 +13,16 @@ public static class FairfaxService
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
         var builder = WebApplication.CreateBuilder(args);
+        // Default request and HttpClient logs include raw paths, query strings and match IDs.
+        builder.Logging.ClearProviders().AddJsonConsole(options =>
+        {
+            options.UseUtcTimestamp = true;
+            options.TimestampFormat = "O";
+        });
+        builder.Logging.AddFilter((category, _) =>
+            category?.StartsWith("FairfaxStat.", StringComparison.Ordinal) == true ||
+            category == "Microsoft.Hosting.Lifetime");
+        builder.Services.AddSingleton<IStartupFilter, RequestEvents>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton(sp =>
         {
@@ -31,7 +41,7 @@ public static class FairfaxService
             client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
             if (builder.Configuration["Fairfax:DeadlockApiKey"] is { Length: > 0 } key)
                 client.DefaultRequestHeaders.Add("X-API-KEY", key);
-        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
         {
             AllowAutoRedirect = false, UseCookies = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli

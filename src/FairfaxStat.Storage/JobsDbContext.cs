@@ -31,6 +31,7 @@ internal sealed class JobsDbContext(DbContextOptions<JobsDbContext> options) : D
         jobs.HasKey("Sequence");
         jobs.HasAlternateKey(job => job.Id);
         jobs.Property(job => job.Id).HasColumnName("id").ValueGeneratedNever();
+        jobs.Property(job => job.CreationRequestId).HasColumnName("creation_request_id");
         jobs.Property(job => job.Operation).HasColumnName("operation");
         jobs.Property(job => job.Parameters).HasColumnName("parameters");
         jobs.Property(job => job.Versions).HasColumnName("versions").HasConversion<JsonValue<ImmutableArray<ToolKey>>>();
