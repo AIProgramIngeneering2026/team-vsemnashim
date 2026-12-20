@@ -14,12 +14,14 @@ internal sealed class FixtureSource : HttpMessageHandler
     private readonly byte[] fixture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "match.json"));
     internal string? AdditionalMatchId { get; init; }
     internal int Requests;
+    internal string? CorrelationId;
     internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource? Gate { get; init; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
         Interlocked.Increment(ref Requests);
+        CorrelationId = request.Headers.TryGetValues("X-Correlation-ID", out var ids) ? ids.Single() : null;
         Started.TrySetResult();
         if (Gate is not null)
             await Gate.Task.WaitAsync(token);
@@ -42,7 +44,7 @@ internal sealed class FixtureSource : HttpMessageHandler
     }
 }
 
-internal sealed record Reply(int Status, JsonNode Body, string? Location)
+internal sealed record Reply(int Status, JsonNode Body, string? Location, string CorrelationId)
 {
     internal string? Code => Body["error"]?["code"]?.GetValue<string>();
     internal string Id => Body["job_id"]!.GetValue<string>();
@@ -55,20 +57,23 @@ internal sealed class ServiceFixture(WebApplication app, HttpClient client) : IA
     internal const string Body = """{"operation":"analyze_match","params":{"match_id":"132598836"}}""";
     private static readonly OpenApiContract Contract = new();
 
-    internal static Task<ServiceFixture> Start(string path, FixtureSource source, TimeProvider? clock = null) =>
-        StartConfigured(path, client => client.ConfigurePrimaryHttpMessageHandler(() => source), clock);
+    internal static Task<ServiceFixture> Start(string path, FixtureSource source, TimeProvider? clock = null,
+        ILoggerProvider? logs = null) =>
+        StartConfigured(path, client => client.ConfigurePrimaryHttpMessageHandler(() => source), clock, logs);
 
     internal static Task<ServiceFixture> StartWithServer(string path, Uri address) =>
         StartConfigured(path, client => client.ConfigureHttpClient(http => http.BaseAddress = address));
 
     private static async Task<ServiceFixture> StartConfigured(string path, Action<IHttpClientBuilder> configure,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null, ILoggerProvider? logs = null)
     {
         var app = FairfaxService.Build([], builder =>
         {
             builder.Configuration["Fairfax:DatabasePath"] = path;
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
+            if (logs is not null)
+                builder.Logging.AddProvider(logs);
             if (clock is not null)
                 builder.Services.AddSingleton(clock);
             builder.Configuration["Fairfax:DeadlockApiKey"] = null;
@@ -94,7 +99,8 @@ internal sealed class ServiceFixture(WebApplication app, HttpClient client) : IA
         using var response = await client.SendAsync(request);
         var json = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         Contract.ValidateResponse(response, json);
-        return new((int)response.StatusCode, json, response.Headers.Location?.OriginalString);
+        var correlationId = response.Headers.GetValues("X-Correlation-ID").Single();
+        return new((int)response.StatusCode, json, response.Headers.Location?.OriginalString, correlationId);
     }
 
     internal async Task<Reply> WaitTerminal(string url)

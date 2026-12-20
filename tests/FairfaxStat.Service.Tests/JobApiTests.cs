@@ -70,6 +70,8 @@ public sealed class JobApiTests : IDisposable
         Assert.Equal("succeeded", (string?)terminal.Body["state"]);
         Assert.Equal(2, (int?)terminal.Body["attempts"]);
         Assert.Equal(1, next.Requests);
+        Assert.NotNull(interrupted.CorrelationId);
+        Assert.Equal(interrupted.CorrelationId, next.CorrelationId);
         Assert.Equal(200, (await restarted.Send("GET", url + "/result")).Status);
     }
 
