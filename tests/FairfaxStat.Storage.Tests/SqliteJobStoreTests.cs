@@ -70,7 +70,46 @@ public sealed class SqliteJobStoreTests : IDisposable
         File.Delete(path);
         Assert.Equal("STORAGE_UNAVAILABLE", store.Get(Guid.NewGuid()).Error.Code);
         Assert.Equal("STORAGE_UNAVAILABLE", store.CreateOrReplay("alice", Guid.NewGuid(), Candidate()).Error.Code);
+        Assert.Equal("STORAGE_UNAVAILABLE", new ProposalStore(database, clock).Find(Guid.NewGuid(), 1).Error.Code);
         Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void ProposalBelongsToTheCompletedAttemptAndExactReplayPreservesTime()
+    {
+        var proposals = new ProposalStore(database, clock);
+        var id = store.Add(Candidate()).Value.Id;
+        var advice = JsonSerializer.SerializeToElement(new
+        {
+            action = "check_source", reason = "Нет данных матча.", confidence = 1,
+            evidence = new[] { new { field = "error_code", value = "MATCH_DATA_UNAVAILABLE" } }
+        });
+        var first = store.Start(id).Value;
+        Assert.Equal("PROPOSAL_NOT_FOUND", proposals.Save(id, first.Attempts, advice).Error.Code);
+        store.Reject(id, first.RunToken!.Value, new("SOURCE_UNAVAILABLE", "Источник недоступен.", true));
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.True(store.Requeue(id).IsSuccess);
+        var second = store.Start(id).Value;
+        store.Reject(id, second.RunToken!.Value, new("MATCH_DATA_UNAVAILABLE", "Нет данных матча."));
+
+        Assert.Equal("PROPOSAL_NOT_FOUND", proposals.Save(id, 1, advice).Error.Code);
+        var proposal = proposals.Save(id, 2, advice).Value;
+        Assert.Null(proposal.Choice);
+        Assert.Null(proposal.DecidedAt);
+        Assert.Equal("PROPOSAL_NOT_FOUND", proposals.Decide(id, 1, proposal.Id, "reject", "Нет").Error.Code);
+        Assert.Equal("PROPOSAL_NOT_FOUND", proposals.Decide(id, 2, Guid.NewGuid(), "reject", "Нет").Error.Code);
+
+        const string comment = " Сверю вручную ";
+        var decided = proposals.Decide(id, 2, proposal.Id, "accept", comment).Value;
+        Assert.Equal(clock.GetUtcNow(), decided.DecidedAt);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        var reopened = new ProposalStore(new SqliteDatabase(path), clock);
+        var replay = reopened.Decide(id, 2, proposal.Id, "accept", comment).Value;
+        Assert.Equal(decided.DecidedAt, replay.DecidedAt);
+        Assert.Equal(comment, replay.Comment);
+        Assert.Equal("DECISION_CONFLICT", reopened.Decide(id, 2, proposal.Id, "accept", comment.Trim()).Error.Code);
+        Assert.Equal("DECISION_CONFLICT", reopened.Decide(id, 2, proposal.Id, "reject", comment).Error.Code);
+        Assert.True(JsonElement.DeepEquals(advice, reopened.Find(id, 2).Value.Advice));
     }
 
     [Fact]

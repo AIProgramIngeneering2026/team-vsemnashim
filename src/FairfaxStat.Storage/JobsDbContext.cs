@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using FairfaxStat.Core.Jobs;
+using FairfaxStat.Core.Proposals;
 using FairfaxStat.Core.Results;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -11,6 +12,7 @@ internal class JobsDbContext(DbContextOptions options) : DbContext(options)
 {
     internal DbSet<Job> Jobs => Set<Job>();
     internal DbSet<Submission> Submissions => Set<Submission>();
+    internal DbSet<Proposal> Proposals => Set<Proposal>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configuration)
     {
@@ -67,6 +69,26 @@ internal class JobsDbContext(DbContextOptions options) : DbContext(options)
         artifacts.Property(a => a.Report).HasColumnName("report");
         jobs.HasOne(job => job.Artifacts).WithOne().HasForeignKey<JobArtifacts>("JobId")
             .HasPrincipalKey<Job>(job => job.Id);
+
+        var proposals = model.Entity<Proposal>();
+        proposals.ToTable("proposals", table =>
+        {
+            table.HasCheckConstraint("proposals_attempt", "attempt BETWEEN 1 AND 3");
+            table.HasCheckConstraint("proposals_decision",
+                "(choice IS NULL AND decision_comment IS NULL AND decided_ticks IS NULL) OR " +
+                "(choice IS NOT NULL AND choice IN ('accept','reject') AND decided_ticks IS NOT NULL " +
+                "AND decision_comment IS NOT NULL AND length(trim(decision_comment)) > 0 AND length(decision_comment) <= 500)");
+        });
+        proposals.HasKey(p => p.Id);
+        proposals.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
+        proposals.Property(p => p.JobId).HasColumnName("job_id");
+        proposals.Property(p => p.Attempt).HasColumnName("attempt");
+        proposals.Property(p => p.Advice).HasColumnName("advice");
+        proposals.Property(p => p.Choice).HasColumnName("choice");
+        proposals.Property(p => p.Comment).HasColumnName("decision_comment");
+        proposals.Property(p => p.DecidedAt).HasColumnName("decided_ticks");
+        proposals.HasIndex(p => new { p.JobId, p.Attempt }).IsUnique();
+        proposals.HasOne<Job>().WithMany().HasForeignKey(p => p.JobId).HasPrincipalKey(job => job.Id);
     }
 
     private sealed class UtcTicks() : ValueConverter<DateTimeOffset, long>(

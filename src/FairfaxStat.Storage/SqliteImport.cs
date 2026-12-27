@@ -44,6 +44,12 @@ public static class SqliteImport
             db.SaveChanges();
             db.ChangeTracker.Clear();
         }
+        foreach (var batch in source.Proposals.AsNoTracking().AsEnumerable().Chunk(100))
+        {
+            db.Proposals.AddRange(batch);
+            db.SaveChanges();
+            db.ChangeTracker.Clear();
+        }
         transaction.Commit();
         return count;
     }

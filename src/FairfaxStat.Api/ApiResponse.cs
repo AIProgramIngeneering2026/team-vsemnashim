@@ -32,12 +32,15 @@ internal static class ApiResponse
         {
             "INVALID_JSON" or "VALIDATION_ERROR" or "UNKNOWN_TOOL" => 400,
             "UNAUTHORIZED" => 401,
-            "JOB_NOT_FOUND" or "ROUTE_NOT_FOUND" => 404,
+            "JOB_NOT_FOUND" or "ROUTE_NOT_FOUND" or "PROPOSAL_NOT_FOUND" => 404,
             "METHOD_NOT_ALLOWED" => 405,
             "IDEMPOTENCY_CONFLICT" or "RESULT_NOT_READY" or "JOB_FAILED" or "INVALID_JOB_TRANSITION" => 409,
+            "JOB_NOT_FINISHED" or "DECISION_CONFLICT" => 409,
             "PAYLOAD_TOO_LARGE" => 413,
             "UNSUPPORTED_MEDIA_TYPE" => 415,
+            "AGENT_OUTPUT_INVALID" => 502,
             "STORAGE_UNAVAILABLE" or "QUEUE_FULL" => 503,
+            "AGENT_TIMEOUT" => 504,
             _ => 500
         };
         if (status == 500)
