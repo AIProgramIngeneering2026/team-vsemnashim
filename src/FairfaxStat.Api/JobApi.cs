@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FairfaxStat.Api;
 
-public sealed class JobApi(Dispatcher dispatcher, IClientJobStore store, ILogger<JobApi> logger)
+public sealed class JobApi(Dispatcher dispatcher, IClientJobStore store, ProposalApi proposals, ILogger<JobApi> logger)
 {
     public async Task Handle(HttpContext context)
     {
@@ -34,21 +34,23 @@ public sealed class JobApi(Dispatcher dispatcher, IClientJobStore store, ILogger
         bool create = segments is ["", "api", "v1", "jobs"];
         bool status = segments is ["", "api", "v1", "jobs", { Length: > 0 }];
         bool result = segments is ["", "api", "v1", "jobs", { Length: > 0 }, "result"];
-        if (!create && !status && !result)
+        bool proposal = segments is ["", "api", "v1", "jobs", { Length: > 0 }, "proposal"];
+        bool decision = segments is ["", "api", "v1", "jobs", { Length: > 0 }, "proposal", "decision"];
+        if (!create && !status && !result && !proposal && !decision)
         {
             await Fail(context, new("ROUTE_NOT_FOUND", "Маршрут не найден.", Details: [new("request", "path", "not_found")]));
             return;
         }
-        string method = create ? "POST" : "GET";
-        if (request.Method != method)
+        string method = create || decision ? "POST" : "GET";
+        if (request.Method != method && !(proposal && request.Method == "POST"))
         {
-            context.Response.Headers.Allow = method;
+            context.Response.Headers.Allow = proposal ? "GET, POST" : method;
             await Fail(context, new("METHOD_NOT_ALLOWED", "Метод не поддерживается.", Details: [new("request", "method", "not_allowed")]));
             return;
         }
 
         byte[] body = [];
-        if (create)
+        if (create || decision)
         {
             var read = await ApiInput.ReadBody(request, context.RequestAborted);
             if (!read.IsSuccess)
@@ -75,7 +77,7 @@ public sealed class JobApi(Dispatcher dispatcher, IClientJobStore store, ILogger
             await Create(context, owner.Value, body);
             return;
         }
-        if (await request.Body.ReadAsync(new byte[1], context.RequestAborted) > 0)
+        if (!decision && await request.Body.ReadAsync(new byte[1], context.RequestAborted) > 0)
         {
             await Fail(context, ApiInput.Validation("body", "body", "unexpected"));
             return;
@@ -96,10 +98,12 @@ public sealed class JobApi(Dispatcher dispatcher, IClientJobStore store, ILogger
             return;
         }
         var found = store.GetStatus(owner.Value, id);
-        if (found.IsSuccess)
-            await ApiResponse.Json(context, 200, ApiResponse.Status(found.Value));
-        else
+        if (!found.IsSuccess)
             await Fail(context, found.Error);
+        else if (proposal || decision)
+            await proposals.Handle(context, found.Value, decision ? body : null);
+        else
+            await ApiResponse.Json(context, 200, ApiResponse.Status(found.Value));
     }
 
     private async Task Create(HttpContext context, string owner, byte[] body)

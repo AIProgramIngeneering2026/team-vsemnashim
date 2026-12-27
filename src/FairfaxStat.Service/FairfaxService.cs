@@ -1,9 +1,11 @@
 using System.Net;
+using System.Text.Json;
 using FairfaxStat.Api;
 using FairfaxStat.Core.Execution;
 using FairfaxStat.Core.Jobs;
 using FairfaxStat.Core.MatchAnalysis;
 using FairfaxStat.Core.MatchAnalysis.Metadata;
+using FairfaxStat.Core.Proposals;
 using FairfaxStat.Storage;
 
 namespace FairfaxStat.Service;
@@ -55,6 +57,10 @@ public static class FairfaxService
             return registry;
         });
         builder.Services.AddSingleton<Dispatcher>();
+        builder.Services.AddSingleton<ITool<ProposalInput, JsonElement>, MockProposalTool>();
+        builder.Services.AddSingleton<ProposalAgent>();
+        builder.Services.AddSingleton<IProposalStore, ProposalStore>();
+        builder.Services.AddSingleton<ProposalApi>();
         builder.Services.AddSingleton<JobApi>();
         builder.Services.AddHostedService<JobWorker>();
         configure?.Invoke(builder);
