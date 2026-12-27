@@ -131,6 +131,51 @@ namespace FairfaxStat.Storage.Migrations
                     b.ToTable("job_artifacts", (string)null);
                 });
 
+            modelBuilder.Entity("FairfaxStat.Core.Proposals.Proposal", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Advice")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("advice");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("attempt");
+
+                    b.Property<string>("Choice")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("choice");
+
+                    b.Property<string>("Comment")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("decision_comment");
+
+                    b.Property<long?>("DecidedAt")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("decided_ticks");
+
+                    b.Property<string>("JobId")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("job_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId", "Attempt")
+                        .IsUnique();
+
+                    b.ToTable("proposals", null, t =>
+                        {
+                            t.HasCheckConstraint("proposals_attempt", "attempt BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("proposals_decision", "(choice IS NULL AND decision_comment IS NULL AND decided_ticks IS NULL) OR (choice IS NOT NULL AND choice IN ('accept','reject') AND decided_ticks IS NOT NULL AND decision_comment IS NOT NULL AND length(trim(decision_comment)) > 0 AND length(decision_comment) <= 500)");
+                        });
+                });
+
             modelBuilder.Entity("FairfaxStat.Storage.Submission", b =>
                 {
                     b.Property<string>("OwnerHash")
@@ -160,6 +205,16 @@ namespace FairfaxStat.Storage.Migrations
                         .WithOne("Artifacts")
                         .HasForeignKey("FairfaxStat.Core.Jobs.JobArtifacts", "JobId")
                         .HasPrincipalKey("FairfaxStat.Core.Jobs.Job", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FairfaxStat.Core.Proposals.Proposal", b =>
+                {
+                    b.HasOne("FairfaxStat.Core.Jobs.Job", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .HasPrincipalKey("Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

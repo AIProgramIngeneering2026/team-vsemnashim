@@ -1,8 +1,6 @@
-using System.Data.Common;
 using System.Text.Json;
 using FairfaxStat.Core.Jobs;
 using FairfaxStat.Core.Results;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace FairfaxStat.Storage;
@@ -12,10 +10,10 @@ public sealed class EfJobStore(JobDatabase database, TimeProvider clock) : IClie
     public TimeProvider Clock { get; } = clock;
     private static readonly Error NotFound = new("JOB_NOT_FOUND", "Задача не найдена", Details: [new("path", "job_id", "not_found")]);
 
-    public Result<Job> Get(Guid id) => Read(db =>
+    public Result<Job> Get(Guid id) => database.Execute(db =>
         Found(db.Jobs.AsNoTracking().Include(job => job.Artifacts).SingleOrDefault(job => job.Id == id)));
 
-    public Result<Job> GetStatus(string ownerHash, Guid id) => Read(db =>
+    public Result<Job> GetStatus(string ownerHash, Guid id) => database.Execute(db =>
         Found(Owned(db, ownerHash, id).Select(s => s.Job).SingleOrDefault()));
 
     private static IQueryable<Submission> Owned(JobsDbContext db, string ownerHash, Guid id) =>
@@ -23,7 +21,7 @@ public sealed class EfJobStore(JobDatabase database, TimeProvider clock) : IClie
 
     private static Result<Job> Found(Job? job) => job is null ? Result<Job>.Fail(NotFound) : Result<Job>.Ok(job);
 
-    public Result<JsonElement> GetReport(string ownerHash, Guid id) => Read(db =>
+    public Result<JsonElement> GetReport(string ownerHash, Guid id) => database.Execute(db =>
     {
         var result = Owned(db, ownerHash, id).Select(s => new
         {
@@ -96,7 +94,7 @@ public sealed class EfJobStore(JobDatabase database, TimeProvider clock) : IClie
         return next;
     });
 
-    public Result<IReadOnlyList<Guid>> FindDue(JobState state) => Read<IReadOnlyList<Guid>>(db =>
+    public Result<IReadOnlyList<Guid>> FindDue(JobState state) => database.Execute<IReadOnlyList<Guid>>(db =>
     {
         var now = Clock.GetUtcNow();
         var jobs = db.Jobs.Where(job => job.State == state);
@@ -113,7 +111,7 @@ public sealed class EfJobStore(JobDatabase database, TimeProvider clock) : IClie
         return Result<IReadOnlyList<Guid>>.Ok(due.Select(job => job.Id).ToArray());
     });
 
-    private Result<T> Write<T>(Func<JobsDbContext, Result<T>> action) where T : notnull => Read(db =>
+    private Result<T> Write<T>(Func<JobsDbContext, Result<T>> action) where T : notnull => database.Execute(db =>
     {
         // Reserve the writer before reading capacity, replay keys or attempt ownership.
         using var transaction = db.Database.BeginTransaction();
@@ -127,25 +125,4 @@ public sealed class EfJobStore(JobDatabase database, TimeProvider clock) : IClie
         }
         return result;
     });
-
-    private static Result<T> StorageError<T>(DbException ex) where T : notnull =>
-        Result<T>.Fail(ex is SqliteException { SqliteErrorCode: 3 or 5 or 6 or 8 or 10 or 13 or 14 }
-            or Npgsql.NpgsqlException { IsTransient: true }
-            ? new("STORAGE_UNAVAILABLE", "Хранилище временно недоступно.", true, Details: [new("request", "storage", "unavailable")])
-            : new("INTERNAL_ERROR", "Не удалось выполнить операцию хранилища.", true));
-
-    private Result<T> Read<T>(Func<JobsDbContext, Result<T>> action) where T : notnull
-    {
-        try
-        {
-            using var db = database.Open();
-            return action(db);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is DbException cause) { return StorageError<T>(cause); }
-        catch (DbException ex) { return StorageError<T>(ex); }
-        catch (InvalidOperationException ex) when (ex.InnerException is Npgsql.NpgsqlException cause)
-        {
-            return StorageError<T>(cause);
-        }
-    }
 }
