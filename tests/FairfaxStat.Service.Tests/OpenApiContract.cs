@@ -41,6 +41,8 @@ internal sealed class OpenApiContract
             ["", "api", "v1", "jobs"] => "/jobs",
             ["", "api", "v1", "jobs", { Length: > 0 }] => "/jobs/{job_id}",
             ["", "api", "v1", "jobs", { Length: > 0 }, "result"] => "/jobs/{job_id}/result",
+            ["", "api", "v1", "jobs", { Length: > 0 }, "proposal"] => "/jobs/{job_id}/proposal",
+            ["", "api", "v1", "jobs", { Length: > 0 }, "proposal", "decision"] => "/jobs/{job_id}/proposal/decision",
             _ => null
         };
         string method = request.Method.Method.ToLowerInvariant();
