@@ -58,6 +58,54 @@ if ($job.state -eq 'succeeded') {
 
 Новый запрос возвращает `202`. Повтор с тем же секретом, ключом и нормализованным вводом возвращает `200`, прежний ID и текущее состояние. Смена матча под тем же ключом даёт `409 IDEMPOTENCY_CONFLICT`. Worker получает metadata из Deadlock API, публикует исходный снимок и отчёт в транзакции завершения Job. После остановки во время обработки worker подбирает задание по истечении сохранённого lease. [HTTP-контракт](docs/api/openapi.yaml) · [Миграции](src/FairfaxStat.Storage/Migrations)
 
+## Совет для оператора и проверка миграции
+
+[Контракт совета и решения](docs/proposals.md) описывает разрешённые действия, данные для mock и коды отказов. [План изменения](docs/proposal-plan.md) фиксирует границы доступа и порядок отката.
+
+Из корня чистого клона с .NET SDK 10 запустите демонстрацию. Для первого восстановления пакетов нужен NuGet. Сервис слушает только loopback на свободном порту. Docker, LLM, личные ключи и доступ к Deadlock API для демонстрации не нужны.
+
+```sh
+dotnet run --file scripts/proposal-demo.cs
+```
+
+[Клиент](scripts/proposal-seed.cs) создаёт одну Job с локальной фикстурой во временной SQLite и сохраняет исходный ответ `GET /result` для сравнения. [Демонстрация](scripts/proposal-demo.cs) запускает сервис с этой же базой. До анализа запрос `GET /proposal` даёт 404. В первый совет тестовая подмена добавляет поле `decision`. API отклоняет его с кодом 502 `AGENT_OUTPUT_INVALID`, совет по-прежнему отсутствует. Второй POST вызывает штатный mock, совет получает статус `pending`. Затем тестовый клиент отправляет отдельное решение с комментарием.
+
+В JSON-журнале найдите три события по `State.job_id`. В `proposal_refused` причина `unknown_field` указывает на лишнее поле. У `proposal_analysis` и `proposal_decision` совпадает `proposal_id`, но различаются `correlation_id`. После перезапуска скрипт сверяет совет, решение, время, статус и исходный отчёт. В строке `Restart` ожидается `additional_metadata_calls=0`. При расхождении процесс завершится с ошибкой. После проверки скрипт останавливает приложение и удаляет свои временные файлы.
+
+По умолчанию оба запуска используют текущую версию. Для проверки обновления с [П7](https://github.com/AIProgramIngeneering2026/team-vsemnashim/commit/5d7a1626595dd0d9b5a61243908b1978f69f65a8) выполните в PowerShell 7 из клона с историей проекта. Выберите свободный каталог для отдельной копии.
+
+```powershell
+git clone --local . ../fairfax-p7
+git -C ../fairfax-p7 switch --detach 5d7a1626595dd0d9b5a61243908b1978f69f65a8
+Copy-Item scripts/proposal-seed.cs ../fairfax-p7/scripts/
+dotnet run --file scripts/proposal-demo.cs -- (Resolve-Path ../fairfax-p7).Path
+```
+
+Теперь клиент создаёт задание и считывает отчёт на старой версии в отдельном процессе. Первое подключение текущей версии применяет миграцию. [CI](.github/workflows/tests.yml) проверяет этот переход после тестов с покрытием и проверки PostgreSQL.
+
+### Команды дежурного
+
+Для завершённой Job из примера запуска API выше используйте тот же секрет владельца. Сначала запросите совет и изучите обоснование и факты.
+
+```powershell
+$url = "$api/jobs/$($job.job_id)/proposal"
+$auth = @{ Authorization = "Bearer $secret" }
+$proposal = Invoke-RestMethod -Uri $url -Method Post -Headers $auth
+$proposal | ConvertTo-Json -Depth 6
+```
+
+Решение принимает оператор. Для принятия укажите `accept`, для отклонения — `reject`. Передайте непустой комментарий. Повтор с тем же выбором и комментарием сохраняет исходное время. Изменить решение нельзя. Принятие не выполняет предложенное действие и не перезапускает Job.
+
+```powershell
+$decision = @{
+    proposal_id = $proposal.proposal_id
+    choice = Read-Host 'accept или reject'
+    comment = Read-Host 'Причина решения'
+} | ConvertTo-Json
+Invoke-RestMethod -Uri "$url/decision" -Method Post -Headers $auth -ContentType 'application/json; charset=utf-8' -Body $decision
+Invoke-RestMethod -Uri $url -Headers $auth | ConvertTo-Json -Depth 6
+```
+
 ## Тесты и покрытие
 
 Из корня репозитория запустите в PowerShell 7 с .NET SDK 10:
