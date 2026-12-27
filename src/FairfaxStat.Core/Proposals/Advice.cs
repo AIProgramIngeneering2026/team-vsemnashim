@@ -16,10 +16,7 @@ internal static class Advice
             return "forbidden_action";
         if (string.IsNullOrWhiteSpace(Text(output, "reason")))
             return "invalid_reason";
-        if (!output.TryGetProperty("confidence", out var number) || number.ValueKind != JsonValueKind.Number ||
-            !number.TryGetDecimal(out var confidence) || confidence is < 0 or > 1 ||
-            // Decimal conversion can round a value just beyond the boundary.
-            (confidence is 0 or 1 && !JsonElement.DeepEquals(number, JsonSerializer.SerializeToElement(confidence))))
+        if (!output.TryGetProperty("confidence", out var number) || !InUnitInterval(number))
             return "invalid_confidence";
         if (!output.TryGetProperty("evidence", out var evidence) || evidence.ValueKind != JsonValueKind.Array ||
             evidence.GetArrayLength() == 0)
@@ -39,6 +36,29 @@ internal static class Advice
                 return "unverified_fact";
         }
         return null;
+    }
+
+    // JSON syntax is already checked. Compare the position of the decimal point
+    // without rounding a tiny negative value to zero or a value above one to one.
+    private static bool InUnitInterval(JsonElement number)
+    {
+        if (number.ValueKind != JsonValueKind.Number)
+            return false;
+        var parts = number.GetRawText().Split('e', 'E');
+        var mantissa = parts[0].TrimStart('-');
+        var digits = mantissa.Replace(".", "").TrimStart('0');
+        if (digits.Length == 0)
+            return true;
+        if (parts[0][0] == '-')
+            return false;
+
+        int exponent = 0;
+        if (parts.Length == 2 && !int.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out exponent))
+            return parts[1][0] == '-'; // Exponent magnitude exceeds any possible input length.
+        int point = mantissa.IndexOf('.');
+        int fraction = point < 0 ? 0 : mantissa.Length - point - 1;
+        long integerDigits = digits.Length + (long)exponent - fraction;
+        return integerDigits <= 0 || (integerDigits == 1 && digits.TrimEnd('0') == "1");
     }
 
     private static string? Text(JsonElement value, string name) =>

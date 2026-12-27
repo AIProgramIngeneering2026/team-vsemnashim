@@ -53,17 +53,22 @@ public sealed class ProposalAgentTests
         """;
 
     [Theory]
-    [InlineData("0.8", "0")]
-    [InlineData("0.8", "1")]
-    [InlineData("0.8", "1e-2")]
-    public async Task ConfidenceIsInclusive(string from, string to)
+    [InlineData("0")]
+    [InlineData("-0.0")]
+    [InlineData("1")]
+    [InlineData("10E-1")]
+    [InlineData("1e-50")]
+    [InlineData("0.999999999999999999999999999999999")]
+    public async Task ConfidenceIsInclusive(string value)
     {
-        var result = await Analyze(Valid.Replace(from, to));
+        var result = await Analyze(Valid.Replace("0.8", value));
         Assert.True(result.IsSuccess);
     }
 
     [Theory]
     [InlineData("0.8", "-0.01")]
+    [InlineData("0.8", "-1e-50")]
+    [InlineData("0.8", "101E-2")]
     [InlineData("0.8", "1.0000000000000000000000000000000001")]
     [InlineData("0.8", "1e100")]
     [InlineData("0.8", "\"0.8\"")]
