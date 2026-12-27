@@ -58,14 +58,15 @@ internal sealed class ServiceFixture(WebApplication app, HttpClient client) : IA
     private static readonly OpenApiContract Contract = new();
 
     internal static Task<ServiceFixture> Start(string path, FixtureSource source, TimeProvider? clock = null,
-        ILoggerProvider? logs = null) =>
-        StartConfigured(path, client => client.ConfigurePrimaryHttpMessageHandler(() => source), clock, logs);
+        ILoggerProvider? logs = null, Action<IServiceCollection>? services = null, DelegatingHandler? handler = null) =>
+        StartConfigured(path, client => client.ConfigurePrimaryHttpMessageHandler(() => source), clock, logs, services, handler);
 
     internal static Task<ServiceFixture> StartWithServer(string path, Uri address) =>
         StartConfigured(path, client => client.ConfigureHttpClient(http => http.BaseAddress = address));
 
     private static async Task<ServiceFixture> StartConfigured(string path, Action<IHttpClientBuilder> configure,
-        TimeProvider? clock = null, ILoggerProvider? logs = null)
+        TimeProvider? clock = null, ILoggerProvider? logs = null, Action<IServiceCollection>? services = null,
+        DelegatingHandler? handler = null)
     {
         var app = FairfaxService.Build([], builder =>
         {
@@ -79,9 +80,12 @@ internal sealed class ServiceFixture(WebApplication app, HttpClient client) : IA
                 builder.Services.AddSingleton(clock);
             builder.Configuration["Fairfax:DeadlockApiKey"] = null;
             configure(builder.Services.AddHttpClient("Deadlock"));
+            services?.Invoke(builder.Services);
         });
         await app.StartAsync();
-        return new(app, new HttpClient { BaseAddress = new Uri(app.Urls.Single()) });
+        var client = handler is null ? new HttpClient() : new HttpClient(handler);
+        client.BaseAddress = new Uri(app.Urls.Single());
+        return new(app, client);
     }
 
     internal Task<Reply> Create(Guid key, string body = Body, string owner = Owner) =>

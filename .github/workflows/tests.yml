@@ -24,6 +24,16 @@ jobs:
       - name: Check SQLite import and PostgreSQL submissions
         shell: pwsh
         run: ./scripts/test-postgres.ps1
+      - name: Check out P7 for the upgrade test
+        uses: actions/checkout@v4
+        with:
+          ref: 5d7a1626595dd0d9b5a61243908b1978f69f65a8
+          path: NoCommits/p7
+          persist-credentials: false
+      - name: Check operator decisions and migration from P7
+        run: |
+          cp scripts/proposal-seed.cs NoCommits/p7/scripts/
+          dotnet run --file scripts/proposal-demo.cs -- "$GITHUB_WORKSPACE/NoCommits/p7"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
