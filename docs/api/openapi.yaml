@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: FairfaxStat API
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    API анализа матчей Deadlock. Версия контракта от 2026-11-15.
-    Три операции: создать Job, прочитать Job, получить отчёт.
+    API анализа матчей Deadlock. Версия контракта от 2026-12-27.
+    Создание и чтение Job, получение отчёта, совет и решение оператора.
     Все ответы JSON, Cache-Control: no-store. Все даты UTC с суффиксом Z.
     В каждом ответе X-Correlation-ID содержит новый UUID запроса, назначенный сервером.
     При ошибке HTTP поле request_id в теле совпадает с этим заголовком.
@@ -49,6 +49,8 @@ x-router-errors:
       /jobs: POST
       /jobs/{job_id}: GET
       /jobs/{job_id}/result: GET
+      /jobs/{job_id}/proposal: 'GET, POST'
+      /jobs/{job_id}/proposal/decision: POST
   description: |
     /cancel, /restart, /retry, перечисление Job и изменение state отсутствуют.
     Неизвестные маршруты дают 404, неподдерживаемые методы известных — 405.
@@ -195,6 +197,85 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
           $ref: '#/components/responses/InternalError'
+  /jobs/{job_id}/proposal:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    post:
+      tags: [Jobs]
+      operationId: analyzeFinishedJob
+      summary: Запросить совет без тела или получить ранее сохранённый
+      description: Только succeeded или failed. Один совет на завершённую попытку.
+      responses:
+        '200':
+          $ref: '#/components/responses/ProposalRecord'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ProposalNotFound'
+        '409':
+          $ref: '#/components/responses/ProposalConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/InvalidAdvice'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/AgentTimeout'
+    get:
+      tags: [Jobs]
+      operationId: getProposal
+      summary: Прочитать совет и решение без обращения к агенту
+      responses:
+        '200':
+          $ref: '#/components/responses/ProposalRecord'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ProposalNotFound'
+        '409':
+          $ref: '#/components/responses/ProposalConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /jobs/{job_id}/proposal/decision:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    post:
+      tags: [Jobs]
+      operationId: decideProposal
+      summary: Зафиксировать окончательное решение без выполнения действия
+      description: Повтор выбора и комментария сохраняет исходное время, любое изменение даёт 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ProposalRecord'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ProposalNotFound'
+        '409':
+          $ref: '#/components/responses/ProposalConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   securitySchemes:
     ClientSecret:
@@ -242,6 +323,36 @@ components:
         minimum: 1
       example: 5
   responses:
+    ProposalRecord:
+      description: Совет и текущее решение по завершённой попытке
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Proposal'
+    ProposalNotFound:
+      description: JOB_NOT_FOUND или PROPOSAL_NOT_FOUND
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ProposalConflict:
+      description: JOB_NOT_FINISHED или DECISION_CONFLICT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    InvalidAdvice:
+      description: AGENT_OUTPUT_INVALID, предложение не сохранено
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    AgentTimeout:
+      description: AGENT_TIMEOUT, срок вызова Tool истёк
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
     BadRequest:
       description: |
         400 INVALID_JSON, VALIDATION_ERROR или UNKNOWN_TOOL. Неверные JSON,
@@ -322,10 +433,10 @@ components:
       description: 405 METHOD_NOT_ALLOWED; details содержит method, состояние не меняется
       headers:
         Allow:
-          description: POST для /jobs, GET для /jobs/{job_id} и /jobs/{job_id}/result
+          description: Разрешённые методы данного пути
           schema:
             type: string
-            enum: [POST, GET]
+            enum: [POST, GET, 'GET, POST']
       content:
         application/json:
           schema:
@@ -369,6 +480,79 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    Proposal:
+      type: object
+      additionalProperties: false
+      required: [job_id, attempt, proposal_id, status, advice, decision]
+      properties:
+        job_id:
+          $ref: '#/components/schemas/UuidV4'
+        attempt: {type: integer, minimum: 1, maximum: 3}
+        proposal_id:
+          $ref: '#/components/schemas/UuidV4'
+        status: {type: string, enum: [pending, accepted, rejected]}
+        advice:
+          $ref: '#/components/schemas/Advice'
+        decision:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/Decision'
+      oneOf:
+        - properties:
+            status: {const: pending}
+            decision: {type: 'null'}
+        - properties:
+            status: {const: accepted}
+            decision: {type: object, properties: {choice: {const: accept}}}
+        - properties:
+            status: {const: rejected}
+            decision: {type: object, properties: {choice: {const: reject}}}
+    Advice:
+      type: object
+      additionalProperties: false
+      required: [action, reason, evidence, confidence]
+      properties:
+        action: {type: string, enum: [review_report, check_source, inspect_failure]}
+        reason: {type: string, pattern: '\S'}
+        evidence:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [field, value]
+            additionalProperties: false
+            properties:
+              field: {type: string, enum: [state, error_code]}
+              value: {type: string, minLength: 1}
+        confidence: {type: number, minimum: 0, maximum: 1}
+    Choice: {type: string, enum: [accept, reject]}
+    Comment:
+      type: string
+      maxLength: 500
+      pattern: '\S'
+      not: {pattern: '\u0000'}
+    DecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [proposal_id, choice, comment]
+      properties:
+        proposal_id:
+          $ref: '#/components/schemas/UuidV4'
+        choice:
+          $ref: '#/components/schemas/Choice'
+        comment:
+          $ref: '#/components/schemas/Comment'
+    Decision:
+      type: object
+      additionalProperties: false
+      required: [choice, comment, decided_at]
+      properties:
+        choice:
+          $ref: '#/components/schemas/Choice'
+        comment:
+          $ref: '#/components/schemas/Comment'
+        decided_at:
+          $ref: '#/components/schemas/UtcTime'
     UuidV4:
       type: string
       format: uuid
@@ -438,6 +622,11 @@ components:
             - IDEMPOTENCY_CONFLICT
             - INVALID_JOB_TRANSITION
             - JOB_NOT_FOUND
+            - JOB_NOT_FINISHED
+            - PROPOSAL_NOT_FOUND
+            - DECISION_CONFLICT
+            - AGENT_OUTPUT_INVALID
+            - AGENT_TIMEOUT
             - ROUTE_NOT_FOUND
             - METHOD_NOT_ALLOWED
             - PAYLOAD_TOO_LARGE
